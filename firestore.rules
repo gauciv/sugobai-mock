@@ -325,7 +325,9 @@ service cloud.firestore {
       allow read: if isAuthenticated();
 
       // A homeowner posts a job to everyone (Open), or sends it to one worker (Requested).
+      // Job IDs are Firestore auto-IDs: letters and digits only, so they're safe to put in markup.
       allow create: if isAuthenticated() &&
+        jobId.matches('^[A-Za-z0-9]{1,40}$') &&
         isValidJob(request.resource.data) &&
         request.resource.data.clientId == request.auth.uid &&
         isNow(request.resource.data.createdAt) &&

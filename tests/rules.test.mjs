@@ -60,6 +60,7 @@ console.log("jobs");
 const j1 = doc(collection(A, "jobs"));
 await t("alice posts job", setDoc(j1, job()));
 await t("job with offers refused", setDoc(doc(collection(A, "jobs")), job({ offers: { bob: { price: 1, when: "Today", at: NOW() } } })), false);
+await t("job with a markup ID refused", setDoc(doc(A, "jobs", '"><img src=x onerror=alert(1)>'), job()), false);
 await t("job posted as someone else refused", setDoc(doc(collection(A, "jobs")), job({ clientId: "carol" })), false);
 await t("read jobs ordered", getDocs(query(collection(B, "jobs"), orderBy("createdAt", "desc"))));
 {

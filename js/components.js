@@ -37,7 +37,7 @@ function availability(worker) {
 
 function saveButton(worker, saved, cls = "") {
   const label = saved ? `Remove ${worker.name} from saved` : `Save ${worker.name}`;
-  return `<button class="icon-btn save ${cls} ${saved ? "is-on" : ""}" type="button" data-action="save" data-id="${worker.id}" aria-pressed="${saved}" aria-label="${esc(label)}">${icon(saved ? "heart-fill" : "heart")}</button>`;
+  return `<button class="icon-btn save ${cls} ${saved ? "is-on" : ""}" type="button" data-action="save" data-id="${esc(worker.id)}" aria-pressed="${saved}" aria-label="${esc(label)}">${icon(saved ? "heart-fill" : "heart")}</button>`;
 }
 
 // One worker in a list. The whole entry opens the profile; save is its own button above the link.
@@ -46,7 +46,7 @@ function proItem(worker, { from } = {}) {
   const km = distanceKm(from, worker.area);
   const photos = (worker.work || []).filter((w) => w.photo).slice(0, 3);
   return `<article class="pro">
-    <button class="pro-link" type="button" data-action="open-worker" data-id="${worker.id}"><span class="visually-hidden">View ${esc(worker.name)}</span></button>
+    <button class="pro-link" type="button" data-action="open-worker" data-id="${esc(worker.id)}"><span class="visually-hidden">View ${esc(worker.name)}</span></button>
     <div class="pro-head">
       ${avatar(worker, 52, { verified: worker.idVerified })}
       <div class="pro-id">

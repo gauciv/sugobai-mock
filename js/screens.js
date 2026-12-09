@@ -50,7 +50,7 @@ SCREENS.Home = () => {
   const board = CATEGORIES.map((c) => {
     const pros = all.filter((w) => w.category === c.id);
     const low = pros.length ? Math.min(...pros.map((w) => w.rate)) : 0;
-    return `<button class="trade" type="button" data-action="category" data-id="${c.id}">
+    return `<button class="trade" type="button" data-action="category" data-id="${esc(c.id)}">
       <span class="trade-icon">${icon(c.icon)}</span>
       <span class="trade-text"><b>${c.label}</b><span>${pros.length ? `from ${money(low)}` : "No pros yet"}</span></span>
     </button>`;
@@ -124,12 +124,12 @@ SCREENS.Worker = () => {
       : `<p class="quiet">No reviews yet. Reviews appear after a finished job.</p>`;
   } else {
     const cred = w.credential
-      ? `<div class="credential">${rowIcon("certificate", "is-trust")}<div><b>${esc(w.credential.title)}</b><span>${esc(w.credential.issuer)}, ${w.credential.year}</span></div></div>`
+      ? `<div class="credential">${rowIcon("certificate", "is-trust")}<div><b>${esc(w.credential.title)}</b><span>${esc(w.credential.issuer)}, ${esc(w.credential.year)}</span></div></div>`
       : "";
     body = `${w.about ? `<p class="about">${esc(w.about)}</p>` : ""}${cred}
       <dl class="facts">
         <div><dt>${icon("clock", "icon-sm")}Next available</dt><dd>${w.available ? "Today" : "Tomorrow"}</dd></div>
-        <div><dt>${icon("calendar-blank", "icon-sm")}On SugoBai since</dt><dd>${w.since}</dd></div>
+        <div><dt>${icon("calendar-blank", "icon-sm")}On SugoBai since</dt><dd>${esc(w.since)}</dd></div>
       </dl>`;
   }
 
@@ -153,8 +153,8 @@ SCREENS.Worker = () => {
     <div class="profile-body" role="tabpanel">${body}</div>
     ${own ? `<p class="own-note">${icon("user", "icon-sm")}This is how homeowners see your profile.</p>` : `<div class="action-bar">
       ${priceTag(w, "is-bar")}
-      <button class="icon-btn icon-btn-outline" type="button" data-action="message" data-id="${w.id}" aria-label="Message ${esc(firstName(w.name))}">${icon("chat-circle")}</button>
-      <button class="btn btn-primary" type="button" data-action="request" data-id="${w.id}">Request</button>
+      <button class="icon-btn icon-btn-outline" type="button" data-action="message" data-id="${esc(w.id)}" aria-label="Message ${esc(firstName(w.name))}">${icon("chat-circle")}</button>
+      <button class="btn btn-primary" type="button" data-action="request" data-id="${esc(w.id)}">Request</button>
     </div>`}`;
 };
 
@@ -174,7 +174,7 @@ SCREENS.Client = () => {
       <div>
         <span class="client-role">${icon("house", "icon-sm")}Homeowner</span>
         <h1>${esc(c.name)}</h1>
-        <p>${esc(c.area)}${c.since ? `, on SugoBai since ${c.since}` : ""}</p>
+        <p>${esc(c.area)}${c.since ? `, on SugoBai since ${esc(c.since)}` : ""}</p>
       </div>
     </section>
     <div class="facts-row">
@@ -196,7 +196,7 @@ SCREENS.Client = () => {
       }).join("")}</ul>
     </section>` : ""}
     ${asWorker && c.id !== DB.me ? `<div class="action-bar action-bar-single">
-      <button class="btn btn-secondary" type="button" data-action="message-client" data-id="${c.id}">${icon("chat-circle")}Message ${esc(firstName(c.name))}</button>
+      <button class="btn btn-secondary" type="button" data-action="message-client" data-id="${esc(c.id)}">${icon("chat-circle")}Message ${esc(firstName(c.name))}</button>
     </div>` : ""}`;
 };
 
@@ -224,11 +224,11 @@ function slipMeta(job, from) {
 function offerRow(job, w) {
   const t = job.offers[w.id];
   return `<div class="offer">
-    <button class="offer-who" type="button" data-action="open-worker" data-id="${w.id}">
+    <button class="offer-who" type="button" data-action="open-worker" data-id="${esc(w.id)}">
       ${avatar(w, 44, { verified: w.idVerified })}
-      <span class="offer-body"><b>${esc(w.name)}</b>${trustLine(w, { jobs: false })}<span><b class="offer-price">${money(t.price)}</b>, ${WHEN_TEXT[t.when] || t.when}</span></span>
+      <span class="offer-body"><b>${esc(w.name)}</b>${trustLine(w, { jobs: false })}<span><b class="offer-price">${money(t.price)}</b>, ${esc(WHEN_TEXT[t.when] || t.when)}</span></span>
     </button>
-    <button class="btn btn-secondary btn-sm" type="button" data-action="hire" data-id="${job.id}:${w.id}">Hire</button>
+    <button class="btn btn-secondary btn-sm" type="button" data-action="hire" data-id="${esc(job.id)}:${esc(w.id)}">Hire</button>
   </div>`;
 }
 
@@ -241,11 +241,11 @@ function homeownerJobSlip(job) {
   if (hired && job.status !== "Declined") {
     const note = { Requested: "Waiting for them to accept", Hired: "Hired. Message to set a schedule.", Done: review ? `Done. You gave ${review.stars} ${review.stars === 1 ? "star" : "stars"}.` : "Done" }[job.status];
     stub = `<div class="offer">
-      <button class="offer-who" type="button" data-action="open-thread" data-id="${threadIdFor(job.clientId, hired.id)}">
+      <button class="offer-who" type="button" data-action="open-thread" data-id="${esc(threadIdFor(job.clientId, hired.id))}">
         ${avatar(hired, 44, { verified: hired.idVerified })}
         <span class="offer-body"><b>${esc(hired.name)}</b><span>${note}</span></span>
       </button>
-      ${job.status === "Hired" ? `<button class="btn btn-secondary btn-sm" type="button" data-action="complete" data-id="${job.id}">Mark done</button>` : ""}
+      ${job.status === "Hired" ? `<button class="btn btn-secondary btn-sm" type="button" data-action="complete" data-id="${esc(job.id)}">Mark done</button>` : ""}
     </div>`;
   } else if (job.status === "Declined") {
     stub = `<p class="stub-label is-muted">${esc(firstName(hired?.name || "The pro"))} can't take this job. Delete it and post it to everyone instead.</p>`;
@@ -256,7 +256,7 @@ function homeownerJobSlip(job) {
   }
   return `<article class="slip">
     <div class="slip-top">${badge(job.status)}<span class="slip-time">${esc(fmtAgo(job.createdAt))}</span>
-      ${job.status === "Done" ? "" : `<button class="icon-btn slip-delete" type="button" data-action="delete-job" data-id="${job.id}" aria-label="Delete ${esc(job.title)}">${icon("trash")}</button>`}
+      ${job.status === "Done" ? "" : `<button class="icon-btn slip-delete" type="button" data-action="delete-job" data-id="${esc(job.id)}" aria-label="Delete ${esc(job.title)}">${icon("trash")}</button>`}
     </div>
     <h3 class="slip-title">${esc(job.title)}</h3>
     <div class="slip-line">${slipMeta(job)}<span class="slip-budget"><b>${money(job.budget)}</b><span>budget</span></span></div>
@@ -271,21 +271,21 @@ function workerJobSlip(job, { poster = true, canOffer = true } = {}) {
   let action = "";
   if (mine && job.status === "Requested") {
     action = `<div class="slip-actions">
-      <button class="btn btn-secondary btn-sm" type="button" data-action="decline" data-id="${job.id}">Decline</button>
-      <button class="btn btn-primary btn-sm" type="button" data-action="accept" data-id="${job.id}">Accept</button>
+      <button class="btn btn-secondary btn-sm" type="button" data-action="decline" data-id="${esc(job.id)}">Decline</button>
+      <button class="btn btn-primary btn-sm" type="button" data-action="accept" data-id="${esc(job.id)}">Accept</button>
     </div>`;
   } else if (mine && job.status === "Done") {
     action = badge("Done");
   } else if (mine) {
-    action = `<button class="btn btn-secondary btn-sm" type="button" data-action="message-client" data-id="${client.id}">${icon("chat-circle", "icon-sm")}Message ${esc(firstName(client.name))}</button>`;
+    action = `<button class="btn btn-secondary btn-sm" type="button" data-action="message-client" data-id="${esc(client.id)}">${icon("chat-circle", "icon-sm")}Message ${esc(firstName(client.name))}</button>`;
   } else if (offered) {
     action = `<span class="badge badge-neutral">${icon("paper-plane-right")}Offer sent, ${money(offered.price)}</span>`;
   } else if (canOffer) {
-    action = `<button class="btn btn-primary btn-sm" type="button" data-action="offer" data-id="${job.id}">Send offer</button>`;
+    action = `<button class="btn btn-primary btn-sm" type="button" data-action="offer" data-id="${esc(job.id)}">Send offer</button>`;
   }
   return `<article class="slip">
     <div class="slip-top">
-      ${poster ? `<button class="slip-poster" type="button" data-action="open-client" data-id="${client.id}">${avatar(client, 28)}<b>${esc(client.name)}</b></button>` : badge(job.status)}
+      ${poster ? `<button class="slip-poster" type="button" data-action="open-client" data-id="${esc(client.id)}">${avatar(client, 28)}<b>${esc(client.name)}</b></button>` : badge(job.status)}
       <span class="slip-time">${esc(fmtAgo(job.createdAt))}</span>
     </div>
     <h3 class="slip-title">${esc(job.title)}</h3>
@@ -395,7 +395,7 @@ SCREENS.Thread = () => {
   const messages = DB.messages[id] || [];
   const sub = isPro ? (workerById(otherId)?.idVerified ? `<span class="trust-verified">ID verified</span>` : `<span>${esc(categoryById(workerById(otherId)?.category)?.trade || "Pro")}</span>`) : `<span>${esc(other.area)}</span>`;
   const title = `<span class="thread-title">${avatar(other, 36)}<span><b>${esc(other.name)}</b>${sub}</span></span>`;
-  const end = `<button class="btn btn-ghost" type="button" data-action="${isPro ? "open-worker" : "open-client"}" data-id="${other.id}">Profile</button>`;
+  const end = `<button class="btn btn-ghost" type="button" data-action="${isPro ? "open-worker" : "open-client"}" data-id="${esc(other.id)}">Profile</button>`;
   return `
     ${navHeader({ title, end })}
     <div class="thread">
@@ -559,7 +559,7 @@ function deleteJobSheet(job) {
   return sheet("Delete this job?", `<p class="sheet-text">“${esc(job.title)}” will be removed from SugoBai.${effect}</p>
     <div class="sheet-actions">
       <button class="btn btn-secondary" type="button" data-action="close-sheet">Keep job</button>
-      <button class="btn btn-danger" type="button" data-action="confirm-delete" data-id="${job.id}">${icon("trash")}Delete</button>
+      <button class="btn btn-danger" type="button" data-action="confirm-delete" data-id="${esc(job.id)}">${icon("trash")}Delete</button>
     </div>`);
 }
 
@@ -567,9 +567,9 @@ function offerSheet(job) {
   const client = personById(job.clientId);
   const cat = categoryById(job.category);
   const name = firstName(client.name);
-  return sheet("Send an offer", `<form data-form="offer" data-id="${job.id}">
+  return sheet("Send an offer", `<form data-form="offer" data-id="${esc(job.id)}">
     <div class="sheet-job">${rowIcon(cat.icon, "is-accent")}<div><b>${esc(job.title)}</b><span>${esc(name)} in ${esc(job.area)}, budget ${money(job.budget)}</span></div></div>
-    <label class="field">Your price (₱)<input name="price" type="number" inputmode="numeric" min="50" step="10" required value="${job.budget}" /></label>
+    <label class="field">Your price (₱)<input name="price" type="number" inputmode="numeric" min="50" step="10" required value="${esc(job.budget)}" /></label>
     ${fieldset("When can you start?", optionGrid("when", WHEN, "Tomorrow"))}
     <label class="field">Message to ${esc(name)}<textarea name="note" rows="3" maxlength="500">Hi ${esc(name)}, I've done this kind of ${esc(cat.label.toLowerCase())} job many times. I'll bring my own tools.</textarea></label>
     <p class="form-error" role="alert"></p>
@@ -596,7 +596,7 @@ function postJobSheet() {
 
 function requestSheet(worker) {
   const cat = categoryById(worker.category);
-  return sheet(`Request ${firstName(worker.name)}`, `<form data-form="request" data-id="${worker.id}">
+  return sheet(`Request ${firstName(worker.name)}`, `<form data-form="request" data-id="${esc(worker.id)}">
     <p class="sheet-text">Only ${esc(firstName(worker.name))} gets this request. They can accept or decline.</p>
     ${jobFields({ title: `${cat.label} work`, category: worker.category, budget: worker.rate }, { pickCategory: false })}
     <button class="btn btn-primary btn-block" type="submit">Send request</button>
@@ -605,7 +605,7 @@ function requestSheet(worker) {
 
 function reviewSheet(job) {
   const w = personById(job.hired);
-  return sheet("Mark as done", `<form data-form="review" data-id="${job.id}">
+  return sheet("Mark as done", `<form data-form="review" data-id="${esc(job.id)}">
     <p class="sheet-text">How did ${esc(firstName(w.name))} do? Your review shows on their profile.</p>
     <fieldset class="field stars-field"><legend class="visually-hidden">Rating</legend>
       <div class="stars-input">${[5, 4, 3, 2, 1].map((n) => `<input type="radio" name="stars" value="${n}" id="star-${n}" ${n === 5 ? "checked" : ""} required /><label for="star-${n}" aria-label="${n} ${n === 1 ? "star" : "stars"}">${icon("star-fill")}</label>`).join("")}</div>
