@@ -18,9 +18,13 @@ const COPY = [
   "assets/qr-sugobai.svg",
   "js/icons.js",
   "js/core.js",
+  "js/sample.js",
   "js/demo.js",
   "js/components.js",
   "js/screens.js",
+  "js/jobs.js",
+  "js/onboard.js",
+  "js/simulate.js",
   "js/app.js",
 ];
 

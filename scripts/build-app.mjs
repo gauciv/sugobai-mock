@@ -1,6 +1,7 @@
 // Builds the Android app's web assets into www/ (Capacitor's webDir).
-// The web demo is the repo root as-is; this build is the same app without the sample content:
-// js/demo.js and the demo photos are left out, and the Firestore backend (src/live.js) is bundled in its place.
+// The web demo is the repo root as-is; this build is the same app on Firestore: js/sample.js and js/demo.js
+// are left out, and the Firestore backend (src/live.js) is bundled in their place. Sample people live in
+// Firestore (scripts/seed.mjs), so their photos ship with the app.
 import { build } from "esbuild";
 import { cp, mkdir, readFile, rm, writeFile, readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
@@ -8,9 +9,11 @@ import { join } from "node:path";
 const root = new URL("..", import.meta.url).pathname;
 const out = join(root, "www");
 
-// Only what the app needs. assets/people, assets/work and the QR code are demo-only.
+// Only what the app needs. The QR code is demo-only; the sample photos are used by the seeded sample accounts.
 const COPY = [
   "styles",
+  "assets/people",
+  "assets/work",
   "assets/fonts",
   "assets/sugobai-mark-96.webp",
   "assets/sugobai-mark-256.webp",
@@ -18,6 +21,9 @@ const COPY = [
   "js/core.js",
   "js/components.js",
   "js/screens.js",
+  "js/jobs.js",
+  "js/onboard.js",
+  "js/simulate.js",
   "js/app.js",
 ];
 
@@ -52,4 +58,4 @@ async function size(dir) {
   }
   return total;
 }
-console.log(`www/ built: ${(await size(out) / 1024).toFixed(0)} KB, no demo data`);
+console.log(`www/ built: ${(await size(out) / 1024).toFixed(0)} KB, on Firestore`);

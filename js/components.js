@@ -16,7 +16,7 @@ function avatar(person, size = 44, { verified = false } = {}) {
 // Verified ID, rating, jobs done. Same order and form everywhere a worker appears.
 function trustLine(worker, { jobs = true } = {}) {
   const s = workerStats(worker);
-  const id = worker.idVerified ? `<span class="trust-item trust-verified">${icon("seal-check")}ID verified</span>` : "";
+  const id = worker.idVerified ? `<span class="trust-item trust-verified">${icon("seal-check")}Verified</span>` : "";
   const rating = s.rating != null
     ? `<span class="trust-item">${icon("star-fill")}<b>${s.rating.toFixed(1)}</b><span>(${s.reviews})</span></span>`
     : `<span class="trust-item trust-new">${icon("sparkle")}New on SugoBai</span>`;
@@ -41,6 +41,7 @@ function saveButton(worker, saved, cls = "") {
 }
 
 // One worker in a list. The whole entry opens the profile; save is its own button above the link.
+// Spotlight pros are labeled "Promoted": paid placement never touches verification or ratings.
 function proItem(worker, { from } = {}) {
   const cat = categoryById(worker.category);
   const km = distanceKm(from, worker.area);
@@ -56,8 +57,9 @@ function proItem(worker, { from } = {}) {
       ${priceTag(worker)}
     </div>
     ${trustLine(worker)}
+    ${worker.credential ? `<p class="pro-cred">${icon("certificate", "icon-sm")}${esc(credentialShort(worker.credential.title))}</p>` : ""}
     ${photos.length ? `<div class="pro-work">${photos.map((w) => `<img src="${esc(w.photo)}" alt="${esc(w.title)}" loading="lazy" />`).join("")}</div>` : ""}
-    <div class="pro-foot">${availability(worker)}${worker.id === DB.me ? "" : saveButton(worker, DB.saved.includes(worker.id))}</div>
+    <div class="pro-foot">${availability(worker)}${isPromoted(worker) ? `<span class="promoted">Promoted</span>` : ""}${worker.id === DB.me ? "" : saveButton(worker, DB.saved.includes(worker.id))}</div>
   </article>`;
 }
 
@@ -133,4 +135,40 @@ function optionGrid(name, options, checked, { cols = 3 } = {}) {
 
 function fieldset(legend, inner) {
   return `<fieldset class="field"><legend>${esc(legend)}</legend>${inner}</fieldset>`;
+}
+
+// "Electrical Installation and Maintenance NC II" is long for a list: keep the level, name the issuer.
+function credentialShort(title) {
+  if (title.includes("PRC")) return "PRC Registered Master Electrician";
+  const level = title.match(/NC [IV]+/)?.[0] || "";
+  return `TESDA ${level}${title.startsWith("Electrical") ? ", Electrical" : title.startsWith("Plumbing") ? ", Plumbing" : title.startsWith("Carpentry") ? ", Carpentry" : ""}`;
+}
+
+// What a quote costs a pro, in credits and pesos. Shown on every quote button (proposal, section 4c).
+const costText = (credits) => `${creditsLabel(credits)} (${money(credits * CREDIT_PRICE)})`;
+
+// Checkbox chips for picking several: services, barangays, days.
+function checkChips(name, options, checked = [], { label = (o) => o } = {}) {
+  return `<div class="chips chips-wrap" role="group">${options.map((o) => `<label class="chip chip-check"><input type="checkbox" name="${name}" value="${esc(o)}" ${checked.includes(o) ? "checked" : ""} /><span>${esc(label(o))}</span></label>`).join("")}</div>`;
+}
+
+// An itemized quote: each line, then the total.
+function itemsTable(items, total, { strike = null } = {}) {
+  return `<dl class="items">${items.map((x) => `<div><dt>${esc(x.label)}</dt><dd>${money(x.amount)}</dd></div>`).join("")}
+    <div class="items-total"><dt>Total</dt><dd>${strike != null ? `<s>${money(strike)}</s>` : ""}${money(total)}</dd></div></dl>`;
+}
+
+// A photo picked from the phone, previewed in place. `capture` opens the front camera for selfies.
+function photoSlot(key, { src = "", label = "Add photo", icon: name = "camera", size = 720, capture = "", cls = "" } = {}) {
+  return `<label class="photo-slot ${cls}" data-preview="${key}">${src ? `<img src="${esc(src)}" alt="" class="is-loaded" />` : `<span>${icon(name)}${esc(label)}</span>`}
+    <input class="visually-hidden" type="file" accept="image/*" ${capture ? `capture="${capture}"` : ""} data-photo="${key}" data-size="${size}" aria-label="${esc(label)}" /></label>`;
+}
+
+function badge(text, cls = "badge-neutral") {
+  return `<span class="badge ${cls}">${esc(text)}</span>`;
+}
+
+// Segmented control for switching lists on one screen.
+function segments(action, items, current) {
+  return `<div class="segments" role="tablist">${items.map(([id, label, count]) => `<button type="button" role="tab" aria-selected="${id === current}" data-action="${action}" data-id="${id}">${esc(label)}${count ? `<span class="seg-count">${count}</span>` : ""}</button>`).join("")}</div>`;
 }

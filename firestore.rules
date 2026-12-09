@@ -1,57 +1,71 @@
 rules_version = '2';
 
 // ===============================================================
-// Assumed Data Model (SugoBai Android app, src/live.js)
+// Assumed Data Model (SugoBai Android app: src/live.js, seeded by scripts/seed.mjs)
 // ===============================================================
 //
-// Auth: Firebase email/password. Every read and write requires sign-in.
-// No email or phone is stored in Firestore; profiles hold only what other users see.
-// Client timestamps are serverTimestamp(), so they must equal request.time.
-// Photos are inline JPEG data URLs (no Cloud Storage).
+// Prototype notes:
+// - Auth is Firebase email/password. Every read and write requires sign-in.
+// - No email or phone is stored in Firestore. users/workers hold only what other users see.
+// - Verification and payments are SIMULATED for this class prototype: ID photos never leave the
+//   phone, the owner records their own ID check and pro approval, and Sugo Credits are the pro's
+//   own wallet record (no money moves). The rules still enforce the shape and order of each step.
+// - Times are client milliseconds (int). They may be in the past (the seed script replays sample
+//   history through these same rules) but never more than 2 minutes in the future.
+// - Photos are inline JPEG/PNG/WebP data URLs, or a bundled sample photo path (assets/people|work).
+// - Sample accounts use emails @sugobai.example. Only they may set the optional `sample` key on their
+//   profile and write history/{uid} ("before launch" counters). The emails aren't verified, so anyone
+//   could register such an address: this is a prototype convenience, not a trust boundary.
 //
-// Collection: users            Document ID: auth uid
-//   - name: string (required, 1..60)
-//   - area: string (required, one of AREAS)
-//   - photo: string (required, "" or a data:image URL, <= 200000 chars)
-//   - since: int (required, immutable, year joined)
-//   - createdAt: timestamp (required, immutable, == request.time on create)
+// Collection: users/{uid}                 (public profile, owner-only writes)
+//   - name: string 1..60   - area: one of the 5 launch barangays   - photo: photo ("" allowed)
+//   - since: int year (immutable)          - createdAt: ms (immutable)
+//   - idVerified: bool, true exactly when verification is set
+//   - verification: null | { idType: ID type, at: ms }
+//   - sample?: string (sample accounts only)
 //
-// Collection: saved            Document ID: auth uid (private to the owner)
-//   - ids: list of worker uids (required, <= 100)
+// Collection: workers/{uid}               (public pro profile, owner-only writes)
+//   - name, photo: equal to users/{uid}.name and .photo
+//   - category: electrical | plumbing | carpentry (immutable)
+//   - services: 1..6 of that trade's services   - area: barangay   - travel: <= 4 other barangays
+//   - days: 1..7 of Mon..Sun                     - hours: one of the app's HOURS
+//   - rate: 100..100000   - unit: visit | hour | half day | day   - from, available: bool
+//   - credential: { title: one of the trade's credentials, number: 7..14 digits, validUntil: int } (immutable)
+//   - work: <= 3 of { title: string 1..60, photo }
+//   - idVerified: bool   - status: "review" | "approved"
+//   - verification: { idType, callSlot: string 1..40, submittedAt: ms, approvedAt?: ms }
+//     Created in review (idVerified false). The owner may move it once to approved
+//     (idVerified true, approvedAt set). Approved stays approved.
+//   - since: int year (immutable)   - spotlightUntil: null | ms (at most 8 days ahead)   - updatedAt: ms
 //
-// Collection: workers          Document ID: auth uid (public worker profile)
-//   - name, photo: copies of users/{uid}.name and .photo (checked with getAfter)
-//   - category: string (one of CATEGORIES)    - area: string (one of AREAS)
-//   - rate: number (50..100000)                - unit: string (one of UNITS)
-//   - from: bool                               - available: bool
-//   - about: string (<= 600)
-//   - credential: null | map { title: string 1..120, issuer: string 1..60, year: int 1980..2100 }
-//   - work: list (<= 3) of map { title: string <= 60, photo: data:image URL <= 250000 }
-//   - since: int (immutable)                   - updatedAt: timestamp (== request.time)
+// Collection: jobs/{jobId}                (readable by every signed-in user: the marketplace)
+//   - jobId: ^job-[a-z0-9-]{1,40}$ (safe to put in markup)
+//   - title 1..80, details <= 500, category, area, budget 100..200000
+//   - day: Today | Tomorrow | This week | Weekend     - window: Morning | Afternoon | Evening
+//   - clientId: the customer (immutable)              - invited: null | a pro's uid ("Book again")
+//   - status: Open | Hired | Done | Cancelled | Declined
+//   - hired: null | a uid among the offers   - stage: null | on-the-way | arrived | working | finished
+//   - offers: <= 3 of uid -> { items: 1..6 of { label 1..40, amount 1..200000 }, total, when, credits, at }
+//   - change: null | { items, total, reason 1..300, status: pending | approved | declined, at }
+//   - payment: null | { method: Cash | GCash, matched: bool, total }
+//   - times: event -> ms, events among hired, on-the-way, arrived, working, finished, done, cancelled, declined
+//   - createdAt: ms (immutable)
+//   Who moves the job (each step changes only its own fields, and adds its own time):
+//     customer: create (ID verified), hire (with the gate code), cancel, code matches (arrived -> working),
+//               approve/decline a price change, confirm done (with a review in the same batch)
+//     a pro:    quote once while Open (verified, same trade, <= 3 quotes, credits match the job size)
+//     invited:  decline
+//     hired:    on-the-way, arrived, finished; propose a price change while working
 //
-// Collection: jobs             Document ID: auto
-//   - title: string 1..80      - category: CATEGORIES    - details: string <= 500
-//   - area: AREAS              - budget: number 50..1000000
-//   - clientId: string (immutable, the homeowner who posted it)
-//   - status: "Open" | "Requested" | "Hired" | "Done" | "Declined"
-//   - hired: null | worker uid
-//   - offers: map workerUid -> { price: number 50..1000000, when: WHEN, at: timestamp }
-//   - createdAt: timestamp (immutable)          - updatedAt: timestamp (== request.time)
-//   Lifecycle: Open -> Hired (client picks an offer) -> Done (client, with a review)
-//              Requested (sent to one worker) -> Hired | Declined (that worker answers)
+// Subcollection: jobs/{jobId}/private/details   (customer and hired pro only)
+//   - address: string 1..120   - gate: null, then a 4-digit string set when hiring
 //
-// Collection: reviews          Document ID: the job id (one review per job)
-//   - jobId, workerId, clientId: string     - stars: int 1..5
-//   - text: string 1..500                   - createdAt: timestamp (== request.time)
-//
-// Collection: threads          Document ID: clientId + "__" + workerId
-//   - clientId, workerId: string (immutable)  - members: [clientId, workerId] (immutable)
-//   - last: null | map { text: string 1..1000, from: member uid, at: timestamp }
-//   - unread: map memberUid -> bool
-//   - updatedAt: timestamp (== request.time)
-//
-// Subcollection: threads/{threadId}/messages   Document ID: auto
-//   - from: string (== auth uid)  - text: string 1..1000  - at: timestamp (== request.time)
+// Collection: reviews/{jobId}         customer about the pro: { jobId, workerId, clientId, stars 1..5, text 1..500, at }
+// Collection: clientReviews/{jobId}   pro about the customer: same fields, written by the hired pro
+// Collection: wallets/{uid}           private: { balance: int, entries: <= 200 of { id, kind, credits, price, label, jobId, at } }
+// Collection: saved/{uid}             private: { ids: <= 100 uids }
+// Collection: history/{uid}           sample accounts only: { rating?: 1..5, reviewCount?, jobsDone?, hires?: int }
+// Collection: reports/{auto}          write-only: { jobId, reporterId, reason 1..60, details <= 500, at }
 //
 // ===============================================================
 
@@ -98,26 +112,68 @@ service cloud.firestore {
       return value is number && value >= min && value <= max;
     }
 
-    function isNow(value) {
-      return value is timestamp && value == request.time;
+    function isIntIn(value, min, max) {
+      return value is int && value >= min && value <= max;
     }
 
-    // "" or an inline image. Anything else (like a tracking URL) is refused.
+    // A client time in milliseconds: after 2023, and not more than 2 minutes ahead of the server.
+    function isMs(value) {
+      return value is int && value > 1700000000000 && value <= request.time.toMillis() + 120000;
+    }
+
+    // "" or an inline image, or one of the bundled sample photos. Anything else (a tracking URL) is refused.
     function isPhoto(value, maxLen) {
       return value is string && value.size() <= maxLen &&
-        (value.size() == 0 || value.matches('^data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$'));
+        value.matches('^(|data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+|assets/(people|work)/[a-z]+(-[1-3])?[.]webp)$');
     }
 
     function isArea(value) {
-      return value in ['Lahug', 'Mabolo', 'Banilad', 'IT Park', 'Talamban', 'Guadalupe', 'Capitol Site'];
+      return value in ['Tejero', 'Carreta', 'Lorega San Miguel', 'T. Padilla', 'Tinago'];
     }
 
     function isCategory(value) {
-      return value in ['electrical', 'plumbing', 'cleaning', 'carpentry', 'painting', 'errands'];
+      return value in ['electrical', 'plumbing', 'carpentry'];
+    }
+
+    function isIdType(value) {
+      return value in ['PhilSys National ID', "Driver's license", 'UMID', 'Passport', 'PRC ID', 'Postal ID', "Voter's ID"];
+    }
+
+    function servicesFor(category) {
+      return {
+        'electrical': ['Outlets and switches', 'Ceiling fans', 'Lights and fixtures', 'Breakers and panels', 'Rewiring', 'Aircon wiring'],
+        'plumbing': ['Leaks and pipes', 'Clogged drains', 'Faucets and sinks', 'Toilets', 'Water heaters', 'Water pumps and tanks'],
+        'carpentry': ['Cabinets and shelves', 'Doors and hinges', 'Furniture repair', 'Furniture assembly', 'Ceilings and walls', 'Termite damage']
+      }[category];
+    }
+
+    function credentialsFor(category) {
+      return {
+        'electrical': ['Electrical Installation and Maintenance NC II', 'Registered Master Electrician (PRC)'],
+        'plumbing': ['Plumbing NC II', 'Plumbing NC I'],
+        'carpentry': ['Carpentry NC II', 'Carpentry NC III']
+      }[category];
+    }
+
+    // Sample accounts (see the header): only they may carry seeded history.
+    function isSampleAccount() {
+      return request.auth.token.get('email', '').matches('^[a-z]+@sugobai[.]example$');
+    }
+
+    function isValidSampleKey(data) {
+      return !('sample' in data) || (isSampleAccount() && data.sample is string && data.sample.matches('^[a-z]{1,20}$'));
     }
 
     function docPath(collectionName, id) {
       return /databases/$(database)/documents/$(collectionName)/$(id);
+    }
+
+    function jobPath(jobId) {
+      return docPath('jobs', jobId);
+    }
+
+    function privatePath(jobId) {
+      return /databases/$(database)/documents/jobs/$(jobId)/private/details;
     }
 
     // ===============================================================
@@ -125,26 +181,25 @@ service cloud.firestore {
     // ===============================================================
 
     function isValidUser(data) {
-      return hasOnlyAllowedFields(['name', 'area', 'photo', 'since', 'createdAt']) &&
-        hasRequiredFields(['name', 'area', 'photo', 'since', 'createdAt']) &&
+      return hasOnlyAllowedFields(['name', 'area', 'photo', 'since', 'createdAt', 'idVerified', 'verification', 'sample']) &&
+        hasRequiredFields(['name', 'area', 'photo', 'since', 'createdAt', 'idVerified', 'verification']) &&
         isString(data.name, 1, 60) &&
         isArea(data.area) &&
         isPhoto(data.photo, 200000) &&
-        data.since is int && data.since >= 2024 && data.since <= 2100 &&
-        data.createdAt is timestamp;
-    }
-
-    function isValidCredential(c) {
-      return c == null || (
-        c is map && c.keys().hasOnly(['title', 'issuer', 'year']) && c.keys().hasAll(['title', 'issuer', 'year']) &&
-        isString(c.title, 1, 120) && isString(c.issuer, 1, 60) &&
-        c.year is int && c.year >= 1980 && c.year <= 2100
-      );
+        isIntIn(data.since, 2024, 2100) &&
+        isMs(data.createdAt) &&
+        data.idVerified is bool &&
+        (data.verification == null
+          ? data.idVerified == false
+          : (data.idVerified == true && data.verification is map &&
+             data.verification.keys().hasOnly(['idType', 'at']) && data.verification.keys().hasAll(['idType', 'at']) &&
+             isIdType(data.verification.idType) && isMs(data.verification.at))) &&
+        isValidSampleKey(data);
     }
 
     function isValidWorkItem(item) {
       return item is map && item.keys().hasOnly(['title', 'photo']) && item.keys().hasAll(['title', 'photo']) &&
-        isString(item.title, 0, 60) && isPhoto(item.photo, 250000) && item.photo.size() > 0;
+        isString(item.title, 1, 60) && isPhoto(item.photo, 250000) && item.photo.size() > 0;
     }
 
     function isValidWork(work) {
@@ -154,130 +209,240 @@ service cloud.firestore {
         (work.size() < 3 || isValidWorkItem(work[2]));
     }
 
-    function isValidWorker(userId, data) {
+    function isValidCredential(c, category) {
+      return c is map && c.keys().hasOnly(['title', 'number', 'validUntil']) && c.keys().hasAll(['title', 'number', 'validUntil']) &&
+        c.title in credentialsFor(category) &&
+        c.number is string && c.number.matches('^[0-9]{7,14}$') &&
+        isIntIn(c.validUntil, 2000, 2100);
+    }
+
+    function isValidWorkerVerification(data) {
+      let v = data.verification;
+      return v is map &&
+        v.keys().hasOnly(['idType', 'callSlot', 'submittedAt', 'approvedAt']) &&
+        v.keys().hasAll(['idType', 'callSlot', 'submittedAt']) &&
+        isIdType(v.idType) && isString(v.callSlot, 1, 40) && isMs(v.submittedAt) &&
+        data.idVerified is bool &&
+        data.status in ['review', 'approved'] &&
+        // Approved exactly when ID-verified, and then the approval time is recorded.
+        (data.idVerified == (data.status == 'approved')) &&
+        (data.idVerified == ('approvedAt' in v)) &&
+        (!('approvedAt' in v) || isMs(v.approvedAt));
+    }
+
+    // `keys` are the fields to check in depth: all of them on create, only the changed ones on update
+    // (Firestore stops evaluating rules after 1000 expressions, and a full profile with photos gets close).
+    function isValidWorker(userId, data, keys) {
       let profile = getAfter(docPath('users', userId)).data;
-      return hasOnlyAllowedFields(['name', 'photo', 'category', 'area', 'rate', 'unit', 'from', 'available',
-                                   'about', 'credential', 'work', 'since', 'updatedAt']) &&
-        hasRequiredFields(['name', 'photo', 'category', 'area', 'rate', 'unit', 'from', 'available',
-                           'about', 'credential', 'work', 'since', 'updatedAt']) &&
-        // Name and photo must match the account's own profile, so a worker can't pose as someone else.
+      return hasOnlyAllowedFields(['name', 'photo', 'category', 'services', 'area', 'travel', 'days', 'hours',
+                                   'rate', 'unit', 'from', 'available', 'credential', 'work',
+                                   'idVerified', 'status', 'verification', 'since', 'spotlightUntil', 'updatedAt']) &&
+        // Every required field is read below, so a missing one denies the write.
+        // Name and photo must match the account's own profile, so a pro can't pose as someone else.
         data.name == profile.name && data.photo == profile.photo &&
         isCategory(data.category) &&
         isArea(data.area) &&
-        isNumberIn(data.rate, 50, 100000) &&
-        data.unit in ['visit', 'hour', 'half day', 'day', 'errand'] &&
+        data.hours in ['7 AM to 4 PM', '8 AM to 5 PM', '9 AM to 6 PM', '1 PM to 9 PM', 'Any time'] &&
+        isNumberIn(data.rate, 100, 100000) &&
+        data.unit in ['visit', 'hour', 'half day', 'day'] &&
         data.from is bool &&
         data.available is bool &&
-        isString(data.about, 0, 600) &&
-        isValidCredential(data.credential) &&
-        isValidWork(data.work) &&
-        data.since is int && data.since >= 2024 && data.since <= 2100 &&
-        isNow(data.updatedAt);
+        isIntIn(data.since, 2024, 2100) &&
+        (data.spotlightUntil == null ||
+          (data.spotlightUntil is int && data.spotlightUntil <= request.time.toMillis() + 8 * 86400000)) &&
+        isMs(data.updatedAt) &&
+        (!keys.hasAny(['services', 'category']) ||
+          (data.services is list && data.services.size() >= 1 && data.services.size() <= 6 &&
+           data.services.hasOnly(servicesFor(data.category)))) &&
+        (!keys.hasAny(['travel', 'area']) ||
+          (data.travel is list && data.travel.size() <= 4 &&
+           data.travel.hasOnly(['Tejero', 'Carreta', 'Lorega San Miguel', 'T. Padilla', 'Tinago']) &&
+           !(data.area in data.travel))) &&
+        (!keys.hasAny(['days']) ||
+          (data.days is list && data.days.size() >= 1 && data.days.size() <= 7 &&
+           data.days.hasOnly(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']))) &&
+        (!keys.hasAny(['credential', 'category']) || isValidCredential(data.credential, data.category)) &&
+        (!keys.hasAny(['work']) || isValidWork(data.work)) &&
+        (!keys.hasAny(['verification', 'idVerified', 'status']) || isValidWorkerVerification(data));
+    }
+
+    function isValidItem(item) {
+      return item is map && item.keys().hasOnly(['label', 'amount']) && item.keys().hasAll(['label', 'amount']) &&
+        isString(item.label, 1, 40) && isNumberIn(item.amount, 1, 200000);
+    }
+
+    // An itemized price: 1..6 lines, each checked.
+    function isValidItems(items) {
+      return items is list && items.size() >= 1 && items.size() <= 6 &&
+        isValidItem(items[0]) &&
+        (items.size() < 2 || isValidItem(items[1])) &&
+        (items.size() < 3 || isValidItem(items[2])) &&
+        (items.size() < 4 || isValidItem(items[3])) &&
+        (items.size() < 5 || isValidItem(items[4])) &&
+        (items.size() < 6 || isValidItem(items[5]));
     }
 
     function isValidOffer(o) {
-      return o is map && o.keys().hasOnly(['price', 'when', 'at']) && o.keys().hasAll(['price', 'when', 'at']) &&
-        isNumberIn(o.price, 50, 1000000) &&
+      return o is map && o.keys().hasOnly(['items', 'total', 'when', 'credits', 'at']) &&
+        o.keys().hasAll(['items', 'total', 'when', 'credits', 'at']) &&
+        isValidItems(o.items) &&
+        isNumberIn(o.total, 1, 1000000) &&
         o.when in ['Today', 'Tomorrow', 'This week'] &&
-        o.at is timestamp;
+        o.credits is int &&
+        isMs(o.at);
+    }
+
+    function isValidChange(c) {
+      return c == null || (
+        c is map && c.keys().hasOnly(['items', 'total', 'reason', 'status', 'at']) &&
+        c.keys().hasAll(['items', 'total', 'reason', 'status', 'at']) &&
+        isValidItems(c.items) &&
+        isNumberIn(c.total, 1, 1000000) &&
+        isString(c.reason, 1, 300) &&
+        c.status in ['pending', 'approved', 'declined'] &&
+        isMs(c.at)
+      );
+    }
+
+    function isValidPayment(p) {
+      return p == null || (
+        p is map && p.keys().hasOnly(['method', 'matched', 'total']) && p.keys().hasAll(['method', 'matched', 'total']) &&
+        p.method in ['Cash', 'GCash'] && p.matched is bool && isNumberIn(p.total, 0, 1000000)
+      );
     }
 
     function isValidJob(data) {
-      return hasOnlyAllowedFields(['title', 'category', 'details', 'area', 'budget', 'clientId', 'status',
-                                   'hired', 'offers', 'createdAt', 'updatedAt']) &&
-        hasRequiredFields(['title', 'category', 'details', 'area', 'budget', 'clientId', 'status',
-                           'hired', 'offers', 'createdAt', 'updatedAt']) &&
+      return hasOnlyAllowedFields(['title', 'category', 'details', 'area', 'budget', 'day', 'window', 'clientId', 'invited',
+                                   'status', 'hired', 'stage', 'offers', 'change', 'payment', 'times', 'createdAt']) &&
+        hasRequiredFields(['title', 'category', 'details', 'area', 'budget', 'day', 'window', 'clientId', 'invited',
+                           'status', 'hired', 'stage', 'offers', 'change', 'payment', 'times', 'createdAt']) &&
         isString(data.title, 1, 80) &&
         isCategory(data.category) &&
         isString(data.details, 0, 500) &&
         isArea(data.area) &&
-        isNumberIn(data.budget, 50, 1000000) &&
+        isNumberIn(data.budget, 100, 200000) &&
+        data.day in ['Today', 'Tomorrow', 'This week', 'Weekend'] &&
+        data.window in ['Morning', 'Afternoon', 'Evening'] &&
         isUid(data.clientId) &&
-        data.status in ['Open', 'Requested', 'Hired', 'Done', 'Declined'] &&
+        (data.invited == null || isUid(data.invited)) &&
+        data.status in ['Open', 'Hired', 'Done', 'Cancelled', 'Declined'] &&
         (data.hired == null || isUid(data.hired)) &&
-        data.offers is map && data.offers.size() <= 50 &&
-        data.createdAt is timestamp &&
-        isNow(data.updatedAt);
+        data.stage in [null, 'on-the-way', 'arrived', 'working', 'finished'] &&
+        data.offers is map && data.offers.size() <= 3 &&
+        isValidChange(data.change) &&
+        isValidPayment(data.payment) &&
+        data.times is map &&
+        data.times.keys().hasOnly(['hired', 'on-the-way', 'arrived', 'working', 'finished', 'done', 'cancelled', 'declined']) &&
+        isMs(data.createdAt);
     }
 
-    // The homeowner: edit an unassigned job, hire someone who offered, or mark the job done (with a review).
-    function isClientUpdate(jobId) {
+    // The step adds exactly one event time, now or earlier, and keeps the others.
+    function addsTime(key) {
+      let d = request.resource.data.times.diff(resource.data.times);
+      return d.affectedKeys().hasOnly([key]) && d.addedKeys().hasAll([key]) &&
+        isMs(request.resource.data.times[key]);
+    }
+
+    // Credits a quote costs: 2 when the customer asked this pro directly, else by job size.
+    function quoteCredits(job) {
+      return job.invited != null ? 2 : (job.budget < 1000 ? 3 : (job.budget <= 3000 ? 5 : 8));
+    }
+
+    // A verified pro in the job's trade sends one itemized quote while the job is open.
+    function isQuote() {
+      let me = request.auth.uid;
+      let before = resource.data;
+      let offers = request.resource.data.offers;
+      return before.clientId != me && before.status == 'Open' &&
+        (before.invited == null || before.invited == me) &&
+        !(me in before.offers) &&
+        changedKeys().hasOnly(['offers']) &&
+        offers.diff(before.offers).affectedKeys().hasOnly([me]) &&
+        isValidOffer(offers[me]) &&
+        offers[me].credits == quoteCredits(before) &&
+        get(docPath('workers', me)).data.idVerified == true &&
+        get(docPath('workers', me)).data.category == before.category;
+    }
+
+    // The customer's steps.
+    function isClientStep(jobId) {
       let before = resource.data;
       let after = request.resource.data;
-      return before.clientId == request.auth.uid &&
-        areImmutableFieldsUnchanged(['clientId', 'createdAt', 'offers']) &&
-        (
-          (after.status == before.status && after.hired == before.hired && before.status in ['Open', 'Requested']) ||
-          (before.status == 'Open' && after.status == 'Hired' && before.hired == null && after.hired in before.offers) ||
-          (before.status == 'Hired' && after.status == 'Done' && after.hired == before.hired &&
-            existsAfter(docPath('reviews', jobId)))
-        );
-    }
-
-    // A worker: send or change their own offer on an open job, and nothing else.
-    function isOwnOffer() {
-      let me = request.auth.uid;
-      return resource.data.clientId != me &&
-        resource.data.status == 'Open' && resource.data.hired == null &&
-        changedKeys().hasOnly(['offers', 'updatedAt']) &&
-        request.resource.data.offers.diff(resource.data.offers).affectedKeys().hasOnly([me]) &&
-        me in request.resource.data.offers &&
-        isValidOffer(request.resource.data.offers[me]) &&
-        isNow(request.resource.data.offers[me].at) &&
-        exists(docPath('workers', me));
-    }
-
-    // The worker a job was requested from: accept or decline.
-    function isRequestAnswer() {
-      return resource.data.status == 'Requested' &&
-        resource.data.hired == request.auth.uid &&
-        changedKeys().hasOnly(['status', 'updatedAt']) &&
-        request.resource.data.status in ['Hired', 'Declined'];
-    }
-
-    function isValidReview(jobId, data) {
-      return hasOnlyAllowedFields(['jobId', 'workerId', 'clientId', 'stars', 'text', 'createdAt']) &&
-        hasRequiredFields(['jobId', 'workerId', 'clientId', 'stars', 'text', 'createdAt']) &&
-        data.jobId == jobId &&
-        isUid(data.workerId) &&
-        data.clientId == request.auth.uid &&
-        data.stars is int && data.stars >= 1 && data.stars <= 5 &&
-        isString(data.text, 1, 500) &&
-        isNow(data.createdAt);
-    }
-
-    function isValidUnread(data) {
-      return data.unread is map && data.unread.keys().hasOnly([data.clientId, data.workerId]) &&
-        (!(data.clientId in data.unread) || data.unread[data.clientId] is bool) &&
-        (!(data.workerId in data.unread) || data.unread[data.workerId] is bool);
-    }
-
-    function isValidLast(data) {
-      return data.last == null || (
-        data.last is map && data.last.keys().hasOnly(['text', 'from', 'at']) && data.last.keys().hasAll(['text', 'from', 'at']) &&
-        isString(data.last.text, 1, 1000) &&
-        data.last.from in data.members &&
-        data.last.at is timestamp
+      return before.clientId == request.auth.uid && (
+        // Hire one of the pros who quoted; the gate code is set in the same batch.
+        (before.status == 'Open' && after.status == 'Hired' && after.hired in before.offers &&
+          changedKeys().hasOnly(['status', 'hired', 'times']) && addsTime('hired') &&
+          getAfter(privatePath(jobId)).data.gate is string) ||
+        // Cancel while waiting for quotes (pros who quoted get their credits back in the app).
+        (before.status == 'Open' && after.status == 'Cancelled' &&
+          changedKeys().hasOnly(['status', 'times']) && addsTime('cancelled')) ||
+        // The gate code matched: let the pro in.
+        (before.status == 'Hired' && before.stage == 'arrived' && after.stage == 'working' &&
+          changedKeys().hasOnly(['stage', 'times']) && addsTime('working')) ||
+        // Approve or decline a price change.
+        (before.status == 'Hired' && before.change != null && before.change.status == 'pending' &&
+          after.change != null && after.change.status in ['approved', 'declined'] &&
+          after.change.diff(before.change).affectedKeys().hasOnly(['status']) &&
+          changedKeys().hasOnly(['change'])) ||
+        // Confirm the finished job, with how they paid and a review written in the same batch.
+        (before.status == 'Hired' && before.stage == 'finished' && after.status == 'Done' &&
+          after.payment != null &&
+          changedKeys().hasOnly(['status', 'payment', 'times']) && addsTime('done') &&
+          existsAfter(docPath('reviews', jobId)))
       );
     }
 
-    function isValidThread(threadId, data) {
-      return hasOnlyAllowedFields(['clientId', 'workerId', 'members', 'last', 'unread', 'updatedAt']) &&
-        hasRequiredFields(['clientId', 'workerId', 'members', 'last', 'unread', 'updatedAt']) &&
-        isUid(data.clientId) && isUid(data.workerId) &&
-        data.clientId != data.workerId &&
-        threadId == data.clientId + '__' + data.workerId &&
-        data.members == [data.clientId, data.workerId] &&
-        isValidLast(data) &&
-        isValidUnread(data) &&
-        isNow(data.updatedAt);
+    // The hired pro's steps.
+    function isProStep() {
+      let before = resource.data;
+      let after = request.resource.data;
+      return before.status == 'Hired' && before.hired == request.auth.uid && (
+        (changedKeys().hasOnly(['stage', 'times']) &&
+          ((before.stage == null && after.stage == 'on-the-way' && addsTime('on-the-way')) ||
+           (before.stage == 'on-the-way' && after.stage == 'arrived' && addsTime('arrived')) ||
+           (before.stage == 'working' && after.stage == 'finished' && addsTime('finished')))) ||
+        // A bigger job than quoted: send a new itemized price for the customer to approve.
+        (before.stage == 'working' && (before.change == null || before.change.status != 'pending') &&
+          after.change != null && after.change.status == 'pending' &&
+          changedKeys().hasOnly(['change']))
+      );
     }
 
-    // A new or changed "last message" preview must be the caller's own, written now.
-    function lastIsMineIfChanged() {
-      return request.resource.data.last == null ||
-        (resource != null && request.resource.data.last == resource.data.last) ||
-        (request.resource.data.last.from == request.auth.uid && isNow(request.resource.data.last.at));
+    // A pro asked directly can say no.
+    function isInviteDecline() {
+      return resource.data.status == 'Open' && resource.data.invited == request.auth.uid &&
+        request.resource.data.status == 'Declined' &&
+        changedKeys().hasOnly(['status', 'times']) && addsTime('declined');
+    }
+
+    function isValidReview(jobId, data) {
+      return hasOnlyAllowedFields(['jobId', 'workerId', 'clientId', 'stars', 'text', 'at']) &&
+        hasRequiredFields(['jobId', 'workerId', 'clientId', 'stars', 'text', 'at']) &&
+        data.jobId == jobId &&
+        isUid(data.workerId) && isUid(data.clientId) &&
+        isIntIn(data.stars, 1, 5) &&
+        isString(data.text, 1, 500) &&
+        isMs(data.at);
+    }
+
+    function isValidWalletEntry(e) {
+      return e is map && e.keys().hasOnly(['id', 'kind', 'credits', 'price', 'label', 'jobId', 'at']) &&
+        e.keys().hasAll(['id', 'kind', 'credits', 'price', 'label', 'jobId', 'at']) &&
+        isString(e.id, 1, 60) &&
+        e.kind in ['buy', 'welcome', 'quote', 'refund', 'spotlight'] &&
+        isIntIn(e.credits, -100, 1000) &&
+        isNumberIn(e.price, 0, 10000) &&
+        isString(e.label, 1, 120) &&
+        (e.jobId == null || isString(e.jobId, 1, 60)) &&
+        isMs(e.at);
+    }
+
+    // Simulated credits: the owner keeps their own record. The newest entry (first) is checked.
+    function isValidWallet(data) {
+      return hasOnlyAllowedFields(['balance', 'entries']) && hasRequiredFields(['balance', 'entries']) &&
+        isIntIn(data.balance, -10000, 100000) &&
+        data.entries is list && data.entries.size() <= 200 &&
+        (data.entries.size() == 0 || isValidWalletEntry(data.entries[0]));
     }
 
     // ===============================================================
@@ -285,12 +450,116 @@ service cloud.firestore {
     // ===============================================================
     match /users/{userId} {
       allow read: if isAuthenticated();
-      allow create: if isOwner(userId) &&
-        isValidUser(request.resource.data) &&
-        isNow(request.resource.data.createdAt);
-      allow update: if isOwner(userId) &&
-        isValidUser(request.resource.data) &&
+      allow create: if isOwner(userId) && isValidUser(request.resource.data);
+      allow update: if isOwner(userId) && isValidUser(request.resource.data) &&
         areImmutableFieldsUnchanged(['since', 'createdAt']);
+      allow delete: if isOwner(userId);
+    }
+
+    // ===============================================================
+    // workers: public pro profiles, one per account, owner-only writes
+    // ===============================================================
+    match /workers/{userId} {
+      allow read: if isAuthenticated();
+      // Applications start in review.
+      allow create: if isOwner(userId) &&
+        isValidWorker(userId, request.resource.data, request.resource.data.keys().toSet()) &&
+        request.resource.data.status == 'review';
+      allow update: if isOwner(userId) &&
+        isValidWorker(userId, request.resource.data, changedKeys()) &&
+        areImmutableFieldsUnchanged(['since', 'category', 'credential']) &&
+        request.resource.data.verification.idType == resource.data.verification.idType &&
+        request.resource.data.verification.submittedAt == resource.data.verification.submittedAt &&
+        // Once approved, always approved.
+        (resource.data.status == 'review' || request.resource.data.status == 'approved');
+      allow delete: if isOwner(userId);
+    }
+
+    // ===============================================================
+    // jobs
+    // ===============================================================
+    match /jobs/{jobId} {
+      allow read: if isAuthenticated();
+
+      // An ID-verified customer posts a job, to all nearby pros or to one pro they hired before.
+      allow create: if isAuthenticated() &&
+        jobId.matches('^job-[a-z0-9-]{1,40}$') &&
+        isValidJob(request.resource.data) &&
+        request.resource.data.clientId == request.auth.uid &&
+        get(docPath('users', request.auth.uid)).data.idVerified == true &&
+        request.resource.data.status == 'Open' &&
+        request.resource.data.hired == null &&
+        request.resource.data.stage == null &&
+        request.resource.data.change == null &&
+        request.resource.data.payment == null &&
+        request.resource.data.offers.size() == 0 &&
+        request.resource.data.times.size() == 0 &&
+        (request.resource.data.invited == null ||
+          (request.resource.data.invited != request.auth.uid && exists(docPath('workers', request.resource.data.invited))));
+
+      // The job must stay valid, what was posted can't change, and the change must be one known step.
+      allow update: if isAuthenticated() &&
+        isValidJob(request.resource.data) &&
+        areImmutableFieldsUnchanged(['title', 'category', 'details', 'area', 'budget', 'day', 'window', 'clientId', 'invited', 'createdAt']) &&
+        (isQuote() || isClientStep(jobId) || isProStep() || isInviteDecline());
+
+      allow delete: if false;
+
+      // Address and gate code: only the customer and the hired pro.
+      match /private/{docId} {
+        allow read: if isAuthenticated() && docId == 'details' &&
+          (get(jobPath(jobId)).data.clientId == request.auth.uid || get(jobPath(jobId)).data.hired == request.auth.uid);
+        // Written with the job, in the same batch.
+        allow create: if isAuthenticated() && docId == 'details' &&
+          getAfter(jobPath(jobId)).data.clientId == request.auth.uid &&
+          hasOnlyAllowedFields(['address', 'gate']) && hasRequiredFields(['address', 'gate']) &&
+          isString(request.resource.data.address, 1, 120) &&
+          request.resource.data.gate == null;
+        // The gate code is set once, when hiring.
+        allow update: if isAuthenticated() && docId == 'details' &&
+          resource.data.gate == null &&
+          getAfter(jobPath(jobId)).data.clientId == request.auth.uid &&
+          getAfter(jobPath(jobId)).data.status == 'Hired' &&
+          changedKeys().hasOnly(['gate']) &&
+          request.resource.data.gate is string && request.resource.data.gate.matches('^[0-9]{4}$');
+        allow delete: if false;
+      }
+    }
+
+    // ===============================================================
+    // reviews: one per finished job, by its customer, about the pro they hired
+    // ===============================================================
+    match /reviews/{jobId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidReview(jobId, request.resource.data) &&
+        request.resource.data.clientId == request.auth.uid &&
+        getAfter(jobPath(jobId)).data.clientId == request.auth.uid &&
+        getAfter(jobPath(jobId)).data.hired == request.resource.data.workerId &&
+        getAfter(jobPath(jobId)).data.status == 'Done';
+      allow update, delete: if false;
+    }
+
+    // ===============================================================
+    // clientReviews: one per finished job, by the pro who did it, about the customer
+    // ===============================================================
+    match /clientReviews/{jobId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() &&
+        isValidReview(jobId, request.resource.data) &&
+        request.resource.data.workerId == request.auth.uid &&
+        get(jobPath(jobId)).data.hired == request.auth.uid &&
+        get(jobPath(jobId)).data.clientId == request.resource.data.clientId &&
+        get(jobPath(jobId)).data.status == 'Done';
+      allow update, delete: if false;
+    }
+
+    // ===============================================================
+    // wallets: a pro's Sugo Credits (simulated), private to the owner
+    // ===============================================================
+    match /wallets/{userId} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidWallet(request.resource.data);
       allow delete: if isOwner(userId);
     }
 
@@ -306,91 +575,35 @@ service cloud.firestore {
     }
 
     // ===============================================================
-    // workers: public worker profiles, one per account, owner-only writes
+    // history: "before launch" counters for the seeded sample accounts only
     // ===============================================================
-    match /workers/{userId} {
+    match /history/{userId} {
       allow read: if isAuthenticated();
-      allow create: if isOwner(userId) &&
-        isValidWorker(userId, request.resource.data);
-      allow update: if isOwner(userId) &&
-        isValidWorker(userId, request.resource.data) &&
-        areImmutableFieldsUnchanged(['since']);
+      allow create, update: if isOwner(userId) && isSampleAccount() &&
+        hasOnlyAllowedFields(['rating', 'reviewCount', 'jobsDone', 'hires']) &&
+        (!('rating' in request.resource.data) || isNumberIn(request.resource.data.rating, 1, 5)) &&
+        (!('reviewCount' in request.resource.data) || isIntIn(request.resource.data.reviewCount, 0, 10000)) &&
+        (!('jobsDone' in request.resource.data) || isIntIn(request.resource.data.jobsDone, 0, 10000)) &&
+        (!('hires' in request.resource.data) || isIntIn(request.resource.data.hires, 0, 1000));
       allow delete: if isOwner(userId);
     }
 
     // ===============================================================
-    // jobs
+    // reports: problems with a job, sent by its customer or hired pro. Write-only.
     // ===============================================================
-    match /jobs/{jobId} {
-      allow read: if isAuthenticated();
-
-      // A homeowner posts a job to everyone (Open), or sends it to one worker (Requested).
-      // Job IDs are Firestore auto-IDs: letters and digits only, so they're safe to put in markup.
+    match /reports/{reportId} {
+      allow read: if false;
       allow create: if isAuthenticated() &&
-        jobId.matches('^[A-Za-z0-9]{1,40}$') &&
-        isValidJob(request.resource.data) &&
-        request.resource.data.clientId == request.auth.uid &&
-        isNow(request.resource.data.createdAt) &&
-        request.resource.data.offers.size() == 0 &&
-        (
-          (request.resource.data.status == 'Open' && request.resource.data.hired == null) ||
-          (request.resource.data.status == 'Requested' &&
-            isUid(request.resource.data.hired) &&
-            request.resource.data.hired != request.auth.uid &&
-            exists(docPath('workers', request.resource.data.hired)))
-        );
-
-      // One update rule: the job must stay valid, then exactly one of three people may change it.
-      allow update: if isAuthenticated() &&
-        isValidJob(request.resource.data) &&
-        (isClientUpdate(jobId) || isOwnOffer() || isRequestAnswer());
-
-      allow delete: if isAuthenticated() && resource.data.clientId == request.auth.uid;
-    }
-
-    // ===============================================================
-    // reviews: one per finished job, by that job's homeowner, about the worker they hired
-    // ===============================================================
-    match /reviews/{jobId} {
-      allow read: if isAuthenticated();
-      allow create: if isAuthenticated() &&
-        isValidReview(jobId, request.resource.data) &&
-        getAfter(docPath('jobs', jobId)).data.clientId == request.auth.uid &&
-        getAfter(docPath('jobs', jobId)).data.hired == request.resource.data.workerId &&
-        getAfter(docPath('jobs', jobId)).data.status == 'Done';
+        hasOnlyAllowedFields(['jobId', 'reporterId', 'reason', 'details', 'at']) &&
+        hasRequiredFields(['jobId', 'reporterId', 'reason', 'details', 'at']) &&
+        request.resource.data.reporterId == request.auth.uid &&
+        isString(request.resource.data.jobId, 1, 60) &&
+        isString(request.resource.data.reason, 1, 60) &&
+        isString(request.resource.data.details, 0, 500) &&
+        isMs(request.resource.data.at) &&
+        (get(jobPath(request.resource.data.jobId)).data.clientId == request.auth.uid ||
+         get(jobPath(request.resource.data.jobId)).data.hired == request.auth.uid);
       allow update, delete: if false;
-    }
-
-    // ===============================================================
-    // threads: a chat between one homeowner and one worker, visible only to them
-    // ===============================================================
-    match /threads/{threadId} {
-      allow read: if isAuthenticated() && request.auth.uid in resource.data.members;
-      allow create: if isAuthenticated() &&
-        isValidThread(threadId, request.resource.data) &&
-        request.auth.uid in request.resource.data.members &&
-        exists(docPath('workers', request.resource.data.workerId)) &&
-        lastIsMineIfChanged();
-      allow update: if isAuthenticated() &&
-        request.auth.uid in resource.data.members &&
-        isValidThread(threadId, request.resource.data) &&
-        areImmutableFieldsUnchanged(['clientId', 'workerId', 'members']) &&
-        lastIsMineIfChanged();
-      allow delete: if false;
-
-      match /messages/{messageId} {
-        allow read: if isAuthenticated() &&
-          request.auth.uid in get(docPath('threads', threadId)).data.members;
-        // The chat may be created in the same batch as its first message.
-        allow create: if isAuthenticated() &&
-          request.auth.uid in getAfter(docPath('threads', threadId)).data.members &&
-          request.resource.data.keys().hasOnly(['from', 'text', 'at']) &&
-          request.resource.data.keys().hasAll(['from', 'text', 'at']) &&
-          request.resource.data.from == request.auth.uid &&
-          isString(request.resource.data.text, 1, 1000) &&
-          isNow(request.resource.data.at);
-        allow update, delete: if false;
-      }
     }
   }
 }
