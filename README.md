@@ -6,7 +6,7 @@ The same screens ship two ways:
 
 | | Web demo | Android app |
 |---|---|---|
-| Where | sugobai.netlify.app (this folder, served as-is) | APK on GitHub Releases |
+| Where | https://sugobai-app.web.app (Firebase Hosting) | APK on GitHub Releases |
 | Data | Built-in sample pros, jobs and chats (`js/demo.js`) | Real accounts and shared data on Firebase (`src/live.js`) |
 | Sign-in | None, you're "Jun" | Email and password |
 
@@ -49,5 +49,7 @@ Project `sugobai-app` (Auth with email/password, Firestore in asia-southeast1). 
 npm run test:rules     # runs tests/rules.test.mjs on the Firestore emulator (needs JDK 21+)
 npm run deploy:rules   # deploys firestore.rules
 ```
+
+Deploy the web demo with `npm run deploy:web`: it copies the demo's files into `dist/` (`scripts/build-web.mjs`) and deploys that to Firebase Hosting. Locally the demo still runs from the repo root with any static server.
 
 To try the app build against local emulators instead of the real project, start `firebase emulators:start --only auth,firestore`, serve `www/` and open `index.html?emulator`.

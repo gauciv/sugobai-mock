@@ -4,6 +4,8 @@
   "private": true,
   "description": "SugoBai: book trusted local workers for home jobs in Cebu.",
   "scripts": {
+    "build:web": "node scripts/build-web.mjs",
+    "deploy:web": "npm run build:web && npx --prefix tests firebase deploy --only hosting",
     "build:app": "node scripts/build-app.mjs",
     "sync": "npm run build:app && cap sync android",
     "apk": "npm run sync && cd android && ./gradlew assembleRelease",

@@ -103,4 +103,4 @@ Photographer is the Pexels username where the photo page exposed one.
 
 ## QR code
 
-`assets/qr-sugobai.svg` and `assets/qr-sugobai.png` (1200×1200) encode https://sugobai.netlify.app. Generated with the `qrcode` npm package (v1.5.4, MIT), error correction level M.
+`assets/qr-sugobai.svg` and `assets/qr-sugobai.png` (1200×1200) encode https://sugobai-app.web.app. Generated with the `qrcode` npm package (v1.5.4, MIT), error correction level M.

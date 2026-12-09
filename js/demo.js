@@ -1,4 +1,4 @@
-// Sample content for the web demo (sugobai.netlify.app). The Android app build leaves this file out and runs on Firestore.
+// Sample content for the web demo (sugobai-app.web.app). The Android app build leaves this file out and runs on Firestore.
 // Areas are barangays/districts in Cebu City.
 
 // Homeowners who post jobs and write reviews. Rating is what pros gave them after a job.
