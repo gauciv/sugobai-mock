@@ -1,36 +1,55 @@
-/* SugoBai design tokens. See design-audit/PLAN.md §4 and "Decisions after review". */
+/* SugoBai design tokens. Rebrand notes: design-audit/REBRAND.md.
+   Same palette as before; what changed is how it's used. Orange is a surface (the hard-hat slab), ink is
+   structure (tab bar, my messages), paper is the ground, and white only marks things you can open or fill in. */
+
+/* Archivo, variable weight and width, self-hosted so the app works without Google Fonts. */
+@font-face {
+  font-family: "Archivo";
+  src: url("../assets/fonts/archivo-latin.woff2") format("woff2");
+  font-weight: 100 900; font-stretch: 62% 125%; font-display: swap;
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Archivo";
+  src: url("../assets/fonts/archivo-latin-ext.woff2") format("woff2");
+  font-weight: 100 900; font-stretch: 62% 125%; font-display: swap;
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4, U+2113, U+2C60-2C7F, U+A720-A7FF;
+}
+
 :root {
   color-scheme: light;
 
   /* Color */
-  --paper: #f3f2ef;        /* app background, warm concrete */
-  --paper-deep: #e7e5e0;   /* presentation backdrop, tablet gutters */
+  --paper: #f3f2ef;        /* app ground, warm concrete */
+  --paper-deep: #e7e5e0;   /* presentation backdrop, pressed rows */
   --surface: #ffffff;
   --line: #e2dfd9;
   --line-strong: #cfcbc3;
   --ink: #1e242c;
   --ink-2: #48505b;
-  --ink-3: #5f6772;        /* lowest text color allowed */
-  --accent: #f7841a;       /* hard-hat orange; fill only, use ink text on it */
+  --ink-3: #5f6772;        /* lowest text color allowed on light grounds */
+  --ink-soft: #a9b0ba;     /* text and icons on ink */
+  --accent: #f7841a;       /* hard-hat orange: a fill, always with ink on top */
   --accent-press: #e5730c;
-  --accent-ink: #a34a00;   /* orange as text */
+  --accent-ink: #a34a00;   /* orange as text on light grounds */
   --accent-wash: #fdebd8;
-  --trust: #1e6b47;        /* semantic: verified, available */
+  --trust: #1e6b47;        /* verified and available only */
   --trust-wash: #e3f1e8;
   --danger: #b42318;
-  --scrim: rgb(30 36 44 / 0.45);
+  --scrim: rgb(30 36 44 / 0.5);
 
-  /* Type */
-  --font-display: "Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
-  --font-body: "Schibsted Grotesk", "Helvetica Neue", Arial, sans-serif;
-  --t-display: 700 26px/32px var(--font-display);
-  --t-title: 700 20px/26px var(--font-display);
-  --t-heading: 600 17px/22px var(--font-display);
-  --t-body: 400 15px/22px var(--font-body);
-  --t-body-strong: 600 15px/22px var(--font-body);
-  --t-small: 400 14px/20px var(--font-body);
-  --t-small-strong: 600 14px/20px var(--font-body);
-  --t-caption: 600 13px/16px var(--font-body);
+  /* Type: one family, two widths. Condensed heavy (font-stretch 75%) for signage (titles, names, prices); normal width for reading. */
+  --font: "Archivo", "Helvetica Neue", Arial, sans-serif;
+  --t-poster: condensed 800 38px/36px var(--font);
+  --t-display: condensed 800 32px/32px var(--font);
+  --t-title: condensed 800 24px/26px var(--font);
+  --t-price: condensed 800 22px/22px var(--font);
+  --t-heading: 650 17px/22px var(--font);
+  --t-body: 400 15px/22px var(--font);
+  --t-body-strong: 600 15px/22px var(--font);
+  --t-small: 400 14px/20px var(--font);
+  --t-small-strong: 600 14px/20px var(--font);
+  --t-caption: 600 13px/16px var(--font);
 
   /* Space (4px base) */
   --s-1: 4px;
@@ -42,21 +61,22 @@
   --s-8: 32px;
   --gutter: 16px;
 
-  /* Radius by hierarchy */
-  --r-chip: 6px;
-  --r-control: 10px;
-  --r-card: 14px;
-  --r-sheet: 20px;
+  /* Radius by hierarchy: small things are tighter, things that hold other things are rounder. */
+  --r-chip: 8px;
+  --r-photo: 8px;
+  --r-control: 12px;
+  --r-card: 16px;
+  --r-sheet: 24px;
   --r-pill: 999px;
 
   /* Elevation: only for things that float */
   --shadow-float: 0 -1px 0 var(--line), 0 -8px 24px rgb(30 36 44 / 0.06);
-  --shadow-sheet: 0 -12px 40px rgb(30 36 44 / 0.18);
+  --shadow-sheet: 0 -12px 40px rgb(30 36 44 / 0.2);
 
-  /* Safe areas: real insets by default; the device frame overrides these */
-  --safe-top: env(safe-area-inset-top, 0px);
-  --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --tabbar-h: 60px;
+  /* Safe areas: Capacitor injects --safe-area-inset-*; browsers give env(). The desktop frame overrides both. */
+  --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --tabbar-h: 64px;
 
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
 }

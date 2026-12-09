@@ -1,0 +1,23 @@
+{
+  "name": "sugobai",
+  "version": "1.0.0",
+  "private": true,
+  "description": "SugoBai: book trusted local workers for home jobs in Cebu.",
+  "scripts": {
+    "build:app": "node scripts/build-app.mjs",
+    "sync": "npm run build:app && cap sync android",
+    "apk": "npm run sync && cd android && ./gradlew assembleRelease",
+    "deploy:rules": "npx --prefix tests firebase deploy --only firestore:rules",
+    "test:rules": "npm --prefix tests install --no-audit --no-fund && npm --prefix tests test"
+  },
+  "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "firebase": "^13.4.0"
+  },
+  "devDependencies": {
+    "@capacitor/cli": "^8.6.3",
+    "esbuild": "^0.28.2"
+  }
+}

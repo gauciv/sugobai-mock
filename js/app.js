@@ -1,14 +1,13 @@
-// State, routing and events.
+// UI state, routing, events. Data lives in DB (js/core.js) and changes only through API (js/demo.js or the app's Firestore backend).
 const appEl = document.querySelector("#app");
 const scrollEl = document.querySelector("#app-scroll");
 const sheetRoot = document.querySelector("#sheet-root");
 const toastEl = document.querySelector("#toast");
 
 const state = {
-  role: "homeowner",          // or "worker"
-  area: "Talamban",           // homeowner mode: where Jun lives
-  loading: false,             // brief skeleton while results for a new area load
-  view: "Home",               // Home | Pros | Worker | Client | Jobs | Inbox | Thread | Profile
+  role: localStorage.getItem("sugobai.role") || "homeowner",   // or "worker"
+  loading: false,             // demo: brief skeleton while results for a new area "load"
+  view: "Home",
   stack: [],                  // previous views, for back
   category: "",               // Pros: category filter
   query: "",                  // Pros: search text
@@ -17,52 +16,33 @@ const state = {
   workerTab: "About",
   clientId: null,
   threadId: null,
-  saved: ["marites", "rico"],
-  jobs: SEED_JOBS.map((job) => ({ ...job, offers: [...job.offers] })),
-  // "pro:<workerId>": Jun hiring a pro. "client:<personId>": Jun working for a homeowner.
-  threads: {
-    "pro:nonoy": [
-      { from: "jun", text: "Hi Nonoy, can you look at our gate this week? It's rusting at the bottom.", time: "10:05 AM" },
-      { from: "nonoy", text: "Yes po, I can come tomorrow morning. I'll scrape and prime first so it lasts.", time: "10:21 AM" },
-    ],
-    "pro:marites": [
-      { from: "jun", text: "Thank you, Ate Marites! The house looks great.", time: "Yesterday" },
-      { from: "marites", text: "Salamat po! See you again next month.", time: "Yesterday" },
-    ],
-    "pro:rico": [
-      { from: "rico", text: "The faucet part is ₱450. Labor is ₱550, so ₱1,000 total.", time: "Mon" },
-      { from: "jun", text: "Okay, go ahead. Thanks Rico.", time: "Mon" },
-    ],
-    "client:mika": [
-      { from: "mika", text: "Hi Jun, can you install a ceiling fan in Lahug this week?", time: "9:02 AM" },
-      { from: "jun", text: "Hi Mika! Yes, I can come Thursday afternoon. Is there existing wiring on the ceiling?", time: "9:14 AM" },
-    ],
-    "client:joy": [
-      { from: "joy", text: "Hi Jun, are you free to check our outlets in Mabolo this Saturday?", time: "Yesterday" },
-    ],
-    "client:lena": [
-      { from: "jun", text: "Good afternoon po. I'm on my way, around 15 minutes.", time: "Mon" },
-      { from: "lena", text: "Okay po, the gate is open. Thank you!", time: "Mon" },
-    ],
-  },
-  unread: ["pro:nonoy", "client:joy"],
 };
+let rendered = "";            // the view currently on screen
+let drafts = {};              // compressed photos picked in a form, by field name
 
 const TABS = ["Home", "Jobs", "Inbox", "Profile"];
-const PUSHED = ["Pros", "Worker", "Client", "Thread"];   // screens with a back button
-const NO_TABBAR = ["Worker", "Client", "Thread"];       // full-screen detail screens
+const AUTH_VIEWS = ["Welcome", "SignIn", "SignUp"];
+const PUSHED = ["Pros", "Worker", "Client", "Thread", "EditProfile", "WorkerSetup", "SignIn", "SignUp"];
+const NO_TABBAR = ["Worker", "Client", "Thread", "EditProfile", "WorkerSetup", "Splash", ...AUTH_VIEWS];
+const FORM_VIEWS = ["EditProfile", "WorkerSetup", "SignIn", "SignUp"];   // live updates never wipe what's typed here
 
 let toastTimer;
 function showToast(message) {
   toastEl.textContent = message;
   toastEl.classList.add("visible");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => toastEl.classList.remove("visible"), 2400);
+  toastTimer = setTimeout(() => toastEl.classList.remove("visible"), 2600);
+}
+
+function setRole(role) {
+  state.role = role;
+  localStorage.setItem("sugobai.role", role);
 }
 
 function go(view, patch = {}) {
-  if (PUSHED.includes(view)) state.stack.push({ view: state.view, workerTab: state.workerTab, workerId: state.workerId, clientId: state.clientId, threadId: state.threadId });
+  if (PUSHED.includes(view)) state.stack.push({ view: state.view, workerTab: state.workerTab, workerId: state.workerId, clientId: state.clientId, threadId: state.threadId, category: state.category, query: state.query });
   else state.stack = [];
+  if (FORM_VIEWS.includes(view)) drafts = {};
   Object.assign(state, patch, { view });
   render();
 }
@@ -70,29 +50,62 @@ function go(view, patch = {}) {
 function back() {
   const prev = state.stack.pop();
   if (prev) Object.assign(state, prev);
-  else state.view = "Home";
-  render({ keepScroll: false });
+  else state.view = DB.me ? "Home" : "Welcome";
+  render();
 }
 
-function currentTab() {
-  if (TABS.includes(state.view)) return state.view;
-  if (state.view === "Thread") return "Inbox";
+// Which screen to show: the app only opens once we know who's signed in and have their profile.
+function resolveView() {
+  if (!DB.authReady) return "Splash";
+  if (!DB.me) return AUTH_VIEWS.includes(state.view) ? state.view : "Welcome";
+  if (!DB.loaded) return "Splash";
+  if (!me()) return DB.pendingProfile ? "Splash" : "EditProfile";
+  if (AUTH_VIEWS.includes(state.view) || state.view === "Splash") { state.view = "Home"; state.stack = []; }
+  if (state.role === "worker" && !myWorker()) setRole("homeowner");
+  return state.view;
+}
+
+function currentTab(view) {
+  if (TABS.includes(view)) return view;
+  if (view === "Thread") return "Inbox";
   return "Home";
 }
 
 function render({ keepScroll = false } = {}) {
+  const view = resolveView();
+  const same = view === rendered;
   const top = scrollEl.scrollTop;
-  const screen = SCREENS[state.view] || SCREENS.Home;
-  scrollEl.innerHTML = screen();
-  scrollEl.dataset.view = state.view;
-  appEl.classList.toggle("no-tabbar", NO_TABBAR.includes(state.view));
+  // Keep text the person is typing (search, chat) when a live update re-renders the same screen.
+  const typed = same ? [...scrollEl.querySelectorAll("input[name], textarea[name]")].map((el) => [el.name, el.value]) : [];
+  const focused = same && scrollEl.contains(document.activeElement) ? document.activeElement.name : null;
+
+  scrollEl.innerHTML = (SCREENS[view] || SCREENS.Home)();
+  scrollEl.dataset.view = view;
+  rendered = view;
+  appEl.classList.toggle("no-tabbar", NO_TABBAR.includes(view));
+  window.onScreen?.(view, !NO_TABBAR.includes(view));
   document.querySelectorAll(".tab").forEach((tab) => {
-    if (tab.dataset.tab === currentTab()) tab.setAttribute("aria-current", "page");
+    if (tab.dataset.tab === currentTab(view)) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   });
-  scrollEl.scrollTop = keepScroll ? top : 0;
+
+  for (const [name, value] of typed) {
+    const el = scrollEl.querySelector(`[name="${name}"]`);
+    if (el && el.type !== "file") el.value = value;
+  }
+  if (focused) scrollEl.querySelector(`[name="${focused}"]`)?.focus({ preventScroll: true });
+
+  scrollEl.scrollTop = view === "Thread" ? scrollEl.scrollHeight : keepScroll ? top : 0;
   scrollEl.querySelectorAll("img").forEach((img) => { if (img.complete && img.naturalWidth) markLoaded(img); });
+  if (view === "Thread" && DB.threads[state.threadId]?.unread?.[DB.me]) API.markRead(state.threadId);
 }
+
+// Called by the Firestore backend whenever data arrives.
+window.dataChanged = () => {
+  const view = resolveView();
+  if (view === rendered && FORM_VIEWS.includes(view)) return;
+  render({ keepScroll: true });
+};
 
 function openSheet(html) {
   sheetRoot.innerHTML = html;
@@ -100,22 +113,105 @@ function openSheet(html) {
 }
 function closeSheet() { sheetRoot.innerHTML = ""; }
 
-function toggleSaved(id) {
-  const worker = workerById(id);
-  if (state.saved.includes(id)) {
-    state.saved = state.saved.filter((s) => s !== id);
-    showToast(`Removed ${firstName(worker.name)} from saved`);
-  } else {
-    state.saved.push(id);
-    showToast(`Saved ${firstName(worker.name)}`);
+/* ---------- Errors, in the interface's voice ---------- */
+const ERRORS = {
+  "auth/invalid-credential": "That email and password don't match an account.",
+  "auth/wrong-password": "That email and password don't match an account.",
+  "auth/user-not-found": "That email and password don't match an account.",
+  "auth/email-already-in-use": "There's already an account with that email. Sign in instead.",
+  "auth/weak-password": "Use a password with at least 6 characters.",
+  "auth/invalid-email": "Check the email address. It doesn't look complete.",
+  "auth/missing-email": "Enter your email first.",
+  "auth/too-many-requests": "Too many tries. Wait a few minutes, then try again.",
+  "auth/network-request-failed": "No internet connection. Connect and try again.",
+  "permission-denied": "SugoBai couldn't save that. Check the details and try again.",
+  unavailable: "No internet connection. Your change will send when you're back online.",
+  "photo-too-large": "That photo is too large. Try a different one.",
+};
+const friendly = (err) => ERRORS[err?.code] || err?.userMessage || "Something went wrong. Try again.";
+
+// Run a backend call. Errors show inside the form when there is one, otherwise as a toast.
+async function attempt(fn, form) {
+  const button = form?.querySelector("[type=submit]");
+  if (button) button.disabled = true;
+  form?.querySelector(".form-error")?.replaceChildren();
+  try {
+    await fn();
+    return true;
+  } catch (err) {
+    console.error(err);
+    const box = form?.querySelector(".form-error");
+    if (box) {
+      box.textContent = friendly(err);
+      (button || box).scrollIntoView({ block: "nearest" }); // the error sits just above the button
+    } else showToast(friendly(err));
+    return false;
+  } finally {
+    if (button) button.disabled = false;
   }
-  render({ keepScroll: true });
+}
+
+/* ---------- Photos: resized and compressed on the phone before they're saved ---------- */
+async function compressImage(file, max) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(Object.assign(new Error("bad image"), { userMessage: "That file isn't a photo SugoBai can read." }));
+      el.src = url;
+    });
+    const scale = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(img.naturalWidth * scale);
+    canvas.height = Math.round(img.naturalHeight * scale);
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    const limit = max > 400 ? 240000 : 190000;   // stays under the Firestore rules' size caps
+    for (const quality of [0.8, 0.7, 0.6, 0.5, 0.4]) {
+      const data = canvas.toDataURL("image/jpeg", quality);
+      if (data.length <= limit) return data;
+    }
+    throw Object.assign(new Error("too large"), { code: "photo-too-large" });
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
+
+document.addEventListener("change", async (event) => {
+  const input = event.target;
+  if (input.matches("input[type=file][data-photo]") && input.files[0]) {
+    const key = input.dataset.photo;
+    await attempt(async () => {
+      drafts[key] = await compressImage(input.files[0], Number(input.dataset.size));
+      const preview = scrollEl.querySelector(`[data-preview="${key}"]`);
+      preview.querySelector("img, span:not(.visually-hidden)")?.remove();
+      const img = Object.assign(document.createElement("img"), { src: drafts[key], alt: "" });
+      img.classList.add("is-loaded");
+      preview.prepend(img);
+    });
+  }
+  if (input.matches("[data-action=availability]")) {
+    await attempt(() => API.setAvailable(input.checked));
+    render({ keepScroll: true });
+  }
+});
+
+/* ---------- Actions ---------- */
+function toggleSaved(id) {
+  const name = firstName(workerById(id).name);
+  const wasSaved = DB.saved.includes(id);
+  attempt(async () => {
+    await API.toggleSaved(id);
+    showToast(wasSaved ? `Removed ${name} from saved` : `Saved ${name}`);
+    render({ keepScroll: true });
+  });
 }
 
 // Same account, other mode: cover the screen with a short handoff so the change reads as one person switching hats.
 function switchRole() {
-  if (appEl.querySelector(".role-switch")) return;
   const toWorker = state.role !== "worker";
+  if (toWorker && !myWorker()) return go("WorkerSetup");
+  if (appEl.querySelector(".role-switch")) return;
   const overlay = document.createElement("div");
   overlay.className = "role-switch";
   overlay.setAttribute("role", "status");
@@ -125,91 +221,105 @@ function switchRole() {
   closeSheet();
   toastEl.classList.remove("visible");
   appEl.append(overlay);
-  setTimeout(() => {
-    state.role = toWorker ? "worker" : "homeowner";
-    go("Home");
-  }, 450);
+  setTimeout(() => { setRole(toWorker ? "worker" : "homeowner"); go("Home"); }, 450);
   setTimeout(() => overlay.classList.add("is-leaving"), 1100);
   setTimeout(() => overlay.remove(), 1400);
 }
 
-// Add a message and move its thread to the top of the inbox.
-function sendMessage(threadId, text) {
-  const { [threadId]: thread = [], ...rest } = state.threads;
-  state.threads = { [threadId]: [...thread, { from: WORKER_SELF, text, time: nowTime() }], ...rest };
+function openThread(id) {
+  API.watchThread(id);
+  go("Thread", { threadId: id });
 }
-
-const nowTime = () => new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" });
 
 const ACTIONS = {
   back,
+  go: (el) => go(el.dataset.id),
   "close-sheet": (el, event) => { if (event.target === el || el.matches("button")) closeSheet(); },
   tab: (el) => { state.category = ""; state.query = ""; go(el.dataset.tab); },
   category: (el) => go("Pros", { category: el.dataset.id, query: "" }),
-  "all-pros": () => go("Pros", { category: "", query: "" }),
+  "all-pros": () => { setRole("homeowner"); go("Pros", { category: "", query: "" }); },
   "clear-filters": () => { state.filters = { verified: false, today: false, top: false }; render(); },
   filter: (el) => { const key = el.dataset.id; state.filters[key] = !state.filters[key]; render({ keepScroll: true }); },
   "open-worker": (el) => go("Worker", { workerId: el.dataset.id, workerTab: "About" }),
   "open-client": (el) => go("Client", { clientId: el.dataset.id }),
   "worker-tab": (el) => { state.workerTab = el.dataset.id; render({ keepScroll: true }); },
   save: (el) => toggleSaved(el.dataset.id),
-  message: (el) => {
-    const id = `pro:${el.dataset.id}`;
-    if (!state.threads[id]) state.threads[id] = [];
-    go("Thread", { threadId: id });
-  },
-  "message-client": (el) => {
-    const id = `client:${el.dataset.id}`;
-    if (!state.threads[id]) state.threads[id] = [];
-    go("Thread", { threadId: id });
-  },
-  attach: () => showToast("Photo sharing isn't available in this preview"),
-  "open-thread": (el) => { state.unread = state.unread.filter((id) => id !== el.dataset.id); go("Thread", { threadId: el.dataset.id }); },
+  message: (el) => openThread(threadIdFor(DB.me, el.dataset.id)),
+  "message-client": (el) => openThread(threadIdFor(el.dataset.id, DB.me)),
+  "open-thread": (el) => openThread(el.dataset.id),
   area: () => openSheet(areaSheet()),
-  "set-area": (el) => {
+  "set-area": async (el) => {
+    const area = el.dataset.id;
     closeSheet();
-    if (state.role === "worker") workerById(WORKER_SELF).area = el.dataset.id;
-    else state.area = el.dataset.id;
-    // Show skeletons briefly, as a real app would while fetching results for the new area.
+    const ok = await attempt(() => API.setArea(area, { asWorker: state.role === "worker" }));
+    if (!ok) return;
+    const done = () => showToast(state.role === "worker" ? `Showing jobs near ${area}` : `Showing pros near ${area}`);
+    if (DB.mode === "live") { render({ keepScroll: true }); return done(); }
+    // Demo: show skeletons briefly, as the real app would while results load.
     state.loading = true;
     render();
-    setTimeout(() => {
-      state.loading = false;
-      render({ keepScroll: true });
-      showToast(state.role === "worker" ? `Showing jobs near ${el.dataset.id}` : `Showing pros near ${el.dataset.id}`);
-    }, 700);
+    setTimeout(() => { state.loading = false; render({ keepScroll: true }); done(); }, 700);
   },
   "post-job": () => openSheet(postJobSheet()),
-  request: (el) => {
-    const worker = workerById(el.dataset.id);
-    const cat = categoryById(worker.category);
-    state.jobs.unshift({ id: `job-${Date.now()}`, title: `${cat.label} request for ${firstName(worker.name)}`, category: worker.category, details: "", area: state.area, budget: worker.rate, client: WORKER_SELF, status: "Requested", posted: "Just now", offers: [], hired: worker.id });
-    sendMessage(`pro:${worker.id}`, `Hi ${firstName(worker.name)}, I sent you a request for ${cat.label.toLowerCase()} work in ${state.area}.`);
-    go("Jobs");
-    showToast(`Request sent to ${firstName(worker.name)}`);
-  },
+  request: (el) => openSheet(requestSheet(workerById(el.dataset.id))),
   hire: (el) => {
     const [jobId, workerId] = el.dataset.id.split(":");
-    const job = state.jobs.find((j) => j.id === jobId);
-    job.status = "Hired"; job.hired = workerId;
-    render({ keepScroll: true });
-    showToast(`You hired ${firstName(workerById(workerId).name)}`);
+    attempt(async () => {
+      await API.hire(jobId, workerId);
+      render({ keepScroll: true });
+      showToast(`You hired ${firstName(workerById(workerId).name)}`);
+    });
   },
-  "delete-job": (el) => openSheet(deleteJobSheet(state.jobs.find((j) => j.id === el.dataset.id))),
+  accept: (el) => attempt(async () => {
+    await API.respondRequest(el.dataset.id, true);
+    render({ keepScroll: true });
+    showToast("Accepted. Message them to set a schedule.");
+  }),
+  decline: (el) => attempt(async () => {
+    await API.respondRequest(el.dataset.id, false);
+    render({ keepScroll: true });
+    showToast("Declined");
+  }),
+  complete: (el) => openSheet(reviewSheet(jobById(el.dataset.id))),
+  "delete-job": (el) => openSheet(deleteJobSheet(jobById(el.dataset.id))),
   "confirm-delete": (el) => {
-    state.jobs = state.jobs.filter((j) => j.id !== el.dataset.id);
     closeSheet();
-    render({ keepScroll: true });
-    showToast("Job deleted");
+    attempt(async () => {
+      await API.deleteJob(el.dataset.id);
+      render({ keepScroll: true });
+      showToast("Job deleted");
+    });
   },
-  offer: (el) => openSheet(offerSheet(state.jobs.find((j) => j.id === el.dataset.id))),
+  offer: (el) => openSheet(offerSheet(jobById(el.dataset.id))),
   "switch-role": switchRole,
-  "my-profile": () => go("Worker", { workerId: WORKER_SELF, workerTab: "About" }),
+  "my-profile": () => go("Worker", { workerId: DB.me, workerTab: "About" }),
+  "edit-profile": () => go("EditProfile"),
+  "edit-worker": () => go("WorkerSetup"),
+  "sign-out": () => openSheet(signOutSheet()),
+  "confirm-sign-out": () => {
+    closeSheet();
+    attempt(async () => {
+      await API.signOut();
+      setRole("homeowner");
+      state.stack = [];
+      state.view = "Welcome";
+      render();
+    });
+  },
+  "reset-password": () => {
+    const form = scrollEl.querySelector("form[data-form=sign-in]");
+    const email = form.elements.email.value.trim();
+    attempt(async () => {
+      if (!email) throw { code: "auth/missing-email" };
+      await API.resetPassword(email);
+      showToast(`We sent a password reset link to ${email}`);
+    }, form);
+  },
 };
 
 document.addEventListener("click", (event) => {
   const el = event.target.closest("[data-action]");
-  if (!el || !appEl.contains(el)) return;
+  if (!el || !appEl.contains(el) || el.matches("input[type=checkbox]")) return;
   ACTIONS[el.dataset.action]?.(el, event);
 });
 
@@ -222,52 +332,105 @@ document.addEventListener("keydown", (event) => {
   if (event.key === "Escape" && sheetRoot.innerHTML) closeSheet();
 });
 
+/* ---------- Forms ---------- */
 document.addEventListener("submit", (event) => {
   const form = event.target.closest("form[data-form]");
   if (!form) return;
   event.preventDefault();
-  const data = new FormData(form);
-  FORMS[form.dataset.form]?.(data, form);
+  FORMS[form.dataset.form]?.(new FormData(form), form);
 });
+
+const text = (data, key) => String(data.get(key) || "").trim();
+const jobData = (data) => ({ title: text(data, "title"), category: text(data, "category"), details: text(data, "details"), area: text(data, "area"), budget: Number(data.get("budget")) });
 
 const FORMS = {
-  search: (data) => go("Pros", { query: String(data.get("q") || "").trim(), category: state.view === "Pros" ? state.category : "" }),
-  "post-job": (data) => {
-    state.jobs.unshift({
-      id: `job-${Date.now()}`, title: String(data.get("title")).trim(), category: String(data.get("category")),
-      details: String(data.get("details") || "").trim(), area: String(data.get("area")), budget: Number(data.get("budget")),
-      client: WORKER_SELF, status: "Open", posted: "Just now", offers: [],
-    });
-    closeSheet(); state.role = "homeowner"; go("Jobs");
+  search: (data) => go("Pros", { query: text(data, "q"), category: state.view === "Pros" ? state.category : "" }),
+  "post-job": (data, form) => attempt(async () => {
+    await API.postJob(jobData(data));
+    closeSheet(); setRole("homeowner"); go("Jobs");
     showToast("Job posted. Nearby pros can now send offers.");
-  },
-  offer: (data, form) => {
-    const job = state.jobs.find((j) => j.id === form.dataset.id);
+  }, form),
+  request: (data, form) => attempt(async () => {
+    const worker = workerById(form.dataset.id);
+    const job = jobData(data);
+    await API.requestWorker(worker.id, job, `Hi ${firstName(worker.name)}, I sent you a request: “${job.title}” in ${job.area}, budget ${money(job.budget)}.`);
+    closeSheet(); go("Jobs");
+    showToast(`Request sent to ${firstName(worker.name)}`);
+  }, form),
+  offer: (data, form) => attempt(async () => {
+    const job = jobById(form.dataset.id);
     const price = Number(data.get("price"));
-    job.offers.push(WORKER_SELF);
-    (job.terms ||= {})[WORKER_SELF] = { price, when: String(data.get("when")) };
-    const note = String(data.get("note") || "").trim();
-    sendMessage(`client:${job.client}`, `${note ? `${note} ` : ""}My offer: ${money(price)}, ${String(data.get("when")).toLowerCase()}.`);
+    const when = text(data, "when");
+    const note = text(data, "note");
+    await API.sendOffer(job.id, { price, when, note: `${note ? `${note} ` : ""}My offer: ${money(price)}, ${when.toLowerCase()}.` });
     closeSheet();
     render({ keepScroll: true });
-    showToast(`Offer sent to ${firstName(PEOPLE[job.client].name)}`);
-  },
+    showToast(`Offer sent to ${firstName(personById(job.clientId).name)}`);
+  }, form),
+  review: (data, form) => attempt(async () => {
+    const job = jobById(form.dataset.id);
+    await API.completeJob(job.id, { stars: Number(data.get("stars")), text: text(data, "text") });
+    closeSheet();
+    render({ keepScroll: true });
+    showToast(`Thanks. Your review is on ${firstName(personById(job.hired).name)}'s profile.`);
+  }, form),
   message: (data, form) => {
-    const text = String(data.get("text") || "").trim();
-    if (!text) return;
-    sendMessage(state.threadId, text);
-    render();
-    scrollEl.scrollTop = scrollEl.scrollHeight;
-    scrollEl.querySelector("input[name=text]")?.focus();
+    const value = text(data, "text");
+    if (!value) return;
+    form.elements.text.value = "";
+    attempt(async () => {
+      await API.sendMessage(state.threadId, value);
+      render();
+      scrollEl.querySelector("input[name=text]")?.focus();
+    });
   },
+  profile: (data, form) => attempt(async () => {
+    const setup = !me();
+    await API.saveProfile({ name: text(data, "name"), area: text(data, "area"), photo: drafts.avatar });
+    if (setup) { state.stack = []; state.view = "Home"; render(); }
+    else { back(); showToast("Profile saved"); }
+  }, form),
+  worker: (data, form) => attempt(async () => {
+    const first = !myWorker();
+    const old = myWorker()?.work || [];
+    const credTitle = text(data, "credTitle");
+    await API.saveWorkerProfile({
+      category: text(data, "category"),
+      rate: Number(data.get("rate")),
+      unit: text(data, "unit"),
+      from: data.get("from") === "on",
+      area: text(data, "area"),
+      about: text(data, "about"),
+      available: myWorker()?.available ?? true,
+      credential: credTitle ? { title: credTitle, issuer: "TESDA", year: Number(data.get("credYear")) || new Date().getFullYear() } : null,
+      work: [0, 1, 2].map((i) => ({ title: text(data, `workTitle${i}`), photo: drafts[`work${i}`] ?? old[i]?.photo ?? "" })).filter((w) => w.photo),
+    });
+    if (first) {
+      setRole("worker");
+      state.stack = [];
+      state.view = "Home";
+      render();
+      showToast("You're set up. New jobs near you show here.");
+    } else { back(); showToast("Worker profile saved"); }
+  }, form),
+  "sign-in": (data, form) => attempt(() => API.signIn(text(data, "email"), String(data.get("password"))), form),
+  "sign-up": (data, form) => attempt(() => API.signUp({ name: text(data, "name"), email: text(data, "email"), password: String(data.get("password")), area: text(data, "area") }), form),
 };
 
-// Presentation QR: open full view; close on the X, a click outside the code, or Escape (native to <dialog>).
+// Android back button (wired up by the app build).
+window.handleBack = () => {
+  if (sheetRoot.innerHTML) { closeSheet(); return true; }
+  if (state.stack.length || (PUSHED.includes(rendered) && rendered !== "EditProfile")) { back(); return true; }
+  if (DB.me && rendered !== "Home" && TABS.includes(rendered)) { go("Home"); return true; }
+  return false;
+};
+
+// Presentation QR (web demo only): open full view; close on the X, a click outside the code, or Escape.
 const qrView = document.querySelector("#qr-view");
-document.querySelector("#qr-open").addEventListener("click", () => qrView.showModal());
-qrView.addEventListener("click", (event) => {
-  if (!event.target.closest("img, p")) qrView.close();
-});
+if (qrView) {
+  document.querySelector("#qr-open").addEventListener("click", () => qrView.showModal());
+  qrView.addEventListener("click", (event) => { if (!event.target.closest("img, p")) qrView.close(); });
+}
 
 // Image skeletons: images shimmer until they load (or fail), then stop.
 const markLoaded = (img) => img.classList.add("is-loaded");
@@ -282,10 +445,24 @@ function fitFrame() {
 addEventListener("resize", fitFrame);
 fitFrame();
 
+// On a phone the keyboard shrinks the page. Keep the field being typed in on screen, and its
+// form's button and error too when they fit, so a failed sign-in isn't hidden under the keyboard.
+function keepFieldInView() {
+  const field = document.activeElement;
+  if (!field?.matches?.("input, textarea, select") || !field.form) return;
+  const button = field.form.querySelector("button[type=submit]");
+  const top = field.getBoundingClientRect().top;
+  const fits = button && button.getBoundingClientRect().bottom - top < innerHeight - 24;
+  (fits ? button : field).scrollIntoView({ block: "nearest" });
+}
+addEventListener("resize", () => requestAnimationFrame(keepFieldInView));
+
 function tickClock() {
-  document.querySelector("#device-time").textContent = new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
+  const el = document.querySelector("#device-time");
+  if (el) el.textContent = new Date().toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit" }).replace(/\s?[AP]M$/i, "");
 }
 tickClock();
 setInterval(tickClock, 30000);
 
 render();
+API.start();

@@ -1,25 +1,8 @@
-// Mock content for the SugoBai presentation. Areas are barangays/districts in Cebu City.
-const AREAS = {
-  Lahug: [10.3333, 123.8985],
-  Mabolo: [10.3185, 123.9150],
-  Banilad: [10.3430, 123.9120],
-  "IT Park": [10.3300, 123.9060],
-  Talamban: [10.3655, 123.9170],
-  Guadalupe: [10.3195, 123.8870],
-  "Capitol Site": [10.3150, 123.8925],
-};
-
-const CATEGORIES = [
-  { id: "electrical", label: "Electrical", trade: "Electrician", plural: "Electricians", icon: "lightning" },
-  { id: "plumbing", label: "Plumbing", trade: "Plumber", plural: "Plumbers", icon: "pipe-wrench" },
-  { id: "cleaning", label: "Cleaning", trade: "House cleaner", plural: "House cleaners", icon: "broom" },
-  { id: "carpentry", label: "Carpentry", trade: "Carpenter", plural: "Carpenters", icon: "hammer" },
-  { id: "painting", label: "Painting", trade: "Painter", plural: "Painters", icon: "paint-roller" },
-  { id: "errands", label: "Errands", trade: "Errand runner", plural: "Errand runners", icon: "moped" },
-];
+// Sample content for the web demo (sugobai.netlify.app). The Android app build leaves this file out and runs on Firestore.
+// Areas are barangays/districts in Cebu City.
 
 // Homeowners who post jobs and write reviews. Rating is what pros gave them after a job.
-const PEOPLE = Object.fromEntries([
+const DEMO_PEOPLE = Object.fromEntries([
   ["mika", "Mika Ramos", "Lahug", 2023, true, 4.9, 9],
   ["joy", "Joy Rosales", "Mabolo", 2022, true, 5.0, 14],
   ["paolo", "Paolo Diaz", "IT Park", 2024, true, 4.8, 7],
@@ -32,7 +15,7 @@ const PEOPLE = Object.fromEntries([
 ].map(([id, name, area, since, idVerified, rating, hires]) => [id, { id, name, area, since, idVerified, rating, hires, photo: `assets/people/${id}.webp` }]));
 
 // What pros wrote about a homeowner after a job: [workerId, date, text].
-const CLIENT_REVIEWS = {
+const DEMO_CLIENT_REVIEWS = {
   mika: [
     ["rico", "Oct 2026", "Clear about the problem and had the area under the sink cleared before I came."],
     ["tomas", "Jun 2026", "Paid right after the job and offered merienda. Easy to work with."],
@@ -66,7 +49,7 @@ const CLIENT_REVIEWS = {
   ],
 };
 
-const WORKERS = [
+const DEMO_WORKERS = [
   {
     id: "jun", name: "Jun Cabahug", category: "electrical", area: "Talamban",
     rating: 4.9, reviews: 38, jobs: 52, rate: 600, unit: "visit", from: true, available: true,
@@ -197,7 +180,7 @@ const WORKERS = [
   },
 ];
 
-const REVIEW_TEXT = {
+const DEMO_REVIEWS = {
   jun: [
     ["joy", "Sep 2026", "Arrived on time, installed the fan and cleaned up after. He showed me the breaker he used."],
     ["lena", "Aug 2026", "Explained the problem clearly and the price was what he quoted."],
@@ -259,7 +242,7 @@ const REVIEW_TEXT = {
   ],
 };
 
-const SEED_JOBS = [
+const DEMO_JOBS = [
   // Posted by the account holder (Jun, as a homeowner).
   { id: "job-gate", title: "Repaint the front gate and grills", category: "painting", details: "Steel gate and window grills, some rust. Paint already bought.", area: "Talamban", budget: 1800, client: "jun", status: "Open", posted: "40 min ago", offers: ["nonoy", "cherry"],
     terms: { nonoy: { price: 1800, when: "Tomorrow" }, cherry: { price: 1600, when: "This week" } } },
@@ -281,22 +264,121 @@ const SEED_JOBS = [
   { id: "job-9", title: "Paint one bedroom wall", category: "painting", details: "Accent wall, about 3 by 4 meters. Color is picked out.", area: "Lahug", budget: 1200, client: "arnel", status: "Open", posted: "6 hr ago", offers: [] },
 ];
 
-// The signed-in account. Jun is one person with two modes: he hires pros for his own
-// home in Talamban (homeowner mode) and takes electrical jobs (worker mode).
-const WORKER_SELF = "jun";
 
-const categoryById = (id) => CATEGORIES.find((c) => c.id === id);
-const workerById = (id) => WORKERS.find((w) => w.id === id);
-const personById = (id) => PEOPLE[id] || workerById(id);
-const workerPhoto = (w) => `assets/people/${w.id}.webp`;
-const workPhoto = (w, i) => `assets/work/${w.id}-${i + 1}.webp`;
+/* ---------- Load the sample content into DB ---------- */
+// The demo account is Jun: one person with two modes. He hires pros for his home in
+// Talamban (homeowner mode) and takes electrical jobs (worker mode).
+(function loadDemo() {
+  DB.mode = "demo";
+  DB.me = "jun";
+  DB.authReady = true;
+  DB.loaded = true;
 
-// Road distance estimate between two areas, in km.
-function distanceKm(from, to) {
-  const [a1, o1] = AREAS[from];
-  const [a2, o2] = AREAS[to];
-  const rad = Math.PI / 180;
-  const h = Math.sin(((a2 - a1) * rad) / 2) ** 2 + Math.cos(a1 * rad) * Math.cos(a2 * rad) * Math.sin(((o2 - o1) * rad) / 2) ** 2;
-  const km = 2 * 6371 * Math.asin(Math.sqrt(h)) * 1.3;
-  return Math.max(0.8, Math.round(km * 10) / 10);
+  for (const p of Object.values(DEMO_PEOPLE)) DB.users[p.id] = p;
+  for (const w of DEMO_WORKERS) {
+    DB.workers[w.id] = {
+      ...w,
+      photo: `assets/people/${w.id}.webp`,
+      reviewCount: w.reviews, jobsDone: w.jobs,
+      work: w.work.map((title, i) => ({ title, photo: `assets/work/${w.id}-${i + 1}.webp` })),
+    };
+  }
+  const jun = DB.workers.jun;
+  DB.users.jun = { id: "jun", name: jun.name, area: "Talamban", photo: jun.photo, since: jun.since, idVerified: true };
+
+  DB.jobs = DEMO_JOBS.map(({ client, offers, terms = {}, posted, ...job }) => ({
+    ...job, clientId: client, createdAt: posted, hired: null,
+    offers: Object.fromEntries(offers.map((id) => [id, { price: terms[id]?.price ?? job.budget, when: terms[id]?.when ?? "This week" }])),
+  }));
+  DB.reviews = Object.entries(DEMO_REVIEWS).flatMap(([workerId, list]) =>
+    list.map(([clientId, at, text], i) => ({ id: `${workerId}-${i}`, workerId, clientId, stars: 5, text, at })));
+  DB.clientReviews = Object.entries(DEMO_CLIENT_REVIEWS).flatMap(([clientId, list]) =>
+    list.map(([workerId, at, text]) => ({ clientId, workerId, text, at })));
+  DB.saved = ["marites", "rico"];
+
+  const chats = {
+    "jun__nonoy": [
+      ["jun", "Hi Nonoy, can you look at our gate this week? It's rusting at the bottom.", "10:05 AM"],
+      ["nonoy", "Yes po, I can come tomorrow morning. I'll scrape and prime first so it lasts.", "10:21 AM"],
+    ],
+    "jun__marites": [
+      ["jun", "Thank you, Ate Marites! The house looks great.", "Yesterday"],
+      ["marites", "Salamat po! See you again next month.", "Yesterday"],
+    ],
+    "jun__rico": [
+      ["rico", "The faucet part is ₱450. Labor is ₱550, so ₱1,000 total.", "Mon"],
+      ["jun", "Okay, go ahead. Thanks Rico.", "Mon"],
+    ],
+    "mika__jun": [
+      ["mika", "Hi Jun, can you install a ceiling fan in Lahug this week?", "9:02 AM"],
+      ["jun", "Hi Mika! Yes, I can come Thursday afternoon. Is there existing wiring on the ceiling?", "9:14 AM"],
+    ],
+    "joy__jun": [
+      ["joy", "Hi Jun, are you free to check our outlets in Mabolo this Saturday?", "Yesterday"],
+    ],
+    "lena__jun": [
+      ["jun", "Good afternoon po. I'm on my way, around 15 minutes.", "Mon"],
+      ["lena", "Okay po, the gate is open. Thank you!", "Mon"],
+    ],
+  };
+  for (const [id, list] of Object.entries(chats)) {
+    const [clientId, workerId] = id.split("__");
+    DB.messages[id] = list.map(([from, text, at]) => ({ from, text, at }));
+    DB.threads[id] = { id, clientId, workerId, last: DB.messages[id].at(-1), unread: {} };
+  }
+  DB.threads.jun__nonoy.unread.jun = true;
+  DB.threads.joy__jun.unread.jun = true;
+})();
+
+/* ---------- Demo backend: same calls as the Firestore backend, applied in memory ---------- */
+function demoMessage(threadId, from, text) {
+  const [clientId, workerId] = threadId.split("__");
+  const msg = { from, text, at: Date.now() };
+  const { [threadId]: old, ...rest } = DB.threads;
+  // Newest conversation first.
+  DB.threads = { [threadId]: { id: threadId, clientId, workerId, last: msg, unread: { [from === clientId ? workerId : clientId]: true } }, ...rest };
+  (DB.messages[threadId] ||= []).push(msg);
 }
+
+window.API = {
+  start() {},
+  watchThread() {},
+  async toggleSaved(id) {
+    DB.saved = DB.saved.includes(id) ? DB.saved.filter((s) => s !== id) : [...DB.saved, id];
+  },
+  async setArea(area, { asWorker }) {
+    if (asWorker) myWorker().area = area;
+    else me().area = area;
+  },
+  async setAvailable(available) { myWorker().available = available; },
+  async postJob(data) {
+    DB.jobs.unshift({ id: `job-${Date.now()}`, ...data, clientId: DB.me, status: "Open", hired: null, offers: {}, createdAt: Date.now() });
+  },
+  async requestWorker(workerId, data, note) {
+    DB.jobs.unshift({ id: `job-${Date.now()}`, ...data, clientId: DB.me, status: "Requested", hired: workerId, offers: {}, createdAt: Date.now() });
+    demoMessage(threadIdFor(DB.me, workerId), DB.me, note);
+  },
+  async respondRequest(jobId, accept) { jobById(jobId).status = accept ? "Hired" : "Declined"; },
+  async deleteJob(jobId) { DB.jobs = DB.jobs.filter((j) => j.id !== jobId); },
+  async sendOffer(jobId, { price, when, note }) {
+    const job = jobById(jobId);
+    job.offers[DB.me] = { price, when, at: Date.now() };
+    demoMessage(threadIdFor(job.clientId, DB.me), DB.me, note);
+  },
+  async hire(jobId, workerId) { Object.assign(jobById(jobId), { status: "Hired", hired: workerId }); },
+  async completeJob(jobId, { stars, text }) {
+    const job = jobById(jobId);
+    job.status = "Done";
+    DB.reviews.unshift({ id: jobId, jobId, workerId: job.hired, clientId: DB.me, stars, text, at: Date.now() });
+  },
+  async sendMessage(threadId, text) { demoMessage(threadId, DB.me, text); },
+  async markRead(threadId) { if (DB.threads[threadId]) DB.threads[threadId].unread[DB.me] = false; },
+  async saveProfile({ name, area, photo }) {
+    Object.assign(me(), { name, area, ...(photo !== undefined && { photo }) });
+    if (myWorker()) Object.assign(myWorker(), { name, ...(photo !== undefined && { photo }) });
+  },
+  async saveWorkerProfile(data) {
+    DB.workers[DB.me] = { ...(myWorker() || { id: DB.me, since: new Date().getFullYear(), idVerified: false }), ...data, name: me().name, photo: me().photo };
+  },
+  async signOut() {},
+};

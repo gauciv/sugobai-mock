@@ -95,11 +95,11 @@ Photographer is the Pexels username where the photo page exposed one.
 
 ## Fonts
 
-[Schibsted Grotesk](https://fonts.google.com/specimen/Schibsted+Grotesk), SIL Open Font License 1.1, loaded from Google Fonts.
+[Archivo](https://fonts.google.com/specimen/Archivo) by Omnibus-Type, SIL Open Font License 1.1. The variable font (weight and width axes), self-hosted as WOFF2 in `assets/fonts/` (latin and latin-ext subsets; latin-ext carries the peso sign) so the app works offline.
 
 ## Logo
 
-`assets/sugobai-mark-*.webp` are resized from the project's own `assets/sugobai-logo.png`.
+`assets/sugobai-mark-*.webp` are resized from the project's own `assets/sugobai-logo.png`. So are the Android launcher icons and splash images in `android/app/src/main/res/` (mascot on the brand orange).
 
 ## QR code
 

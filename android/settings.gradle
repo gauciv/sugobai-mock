@@ -1,0 +1,11 @@
+// Gradle can run on any JDK 17+; compiling needs JDK 21 (Capacitor 8). The foojay resolver
+// downloads a JDK 21 into Gradle's cache if the machine doesn't have one.
+plugins {
+    id 'org.gradle.toolchains.foojay-resolver-convention' version '1.0.0'
+}
+
+include ':app'
+include ':capacitor-cordova-android-plugins'
+project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins/')
+
+apply from: 'capacitor.settings.gradle'

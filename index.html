@@ -3,13 +3,11 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#f3f2ef" />
+    <meta name="theme-color" content="#f7841a" />
     <meta name="description" content="SugoBai connects homeowners in Cebu with verified local workers." />
     <title>SugoBai</title>
     <link rel="icon" href="assets/sugobai-mark-96.webp" type="image/webp" />
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
+    <link rel="preload" href="assets/fonts/archivo-latin.woff2" as="font" type="font/woff2" crossorigin />
     <link rel="stylesheet" href="styles/tokens.css" />
     <link rel="stylesheet" href="styles/frame.css" />
     <link rel="stylesheet" href="styles/components.css" />
@@ -17,6 +15,7 @@
   </head>
   <body>
     <div class="stage">
+      <!-- demo:start -->
       <!-- Presentation QR: a corner button that opens the code full view. Desktop frame only. -->
       <button class="stage-qr-btn" id="qr-open" type="button" aria-label="Show QR code"><svg class="icon" aria-hidden="true"><use href="#i-qr-code"/></svg></button>
       <dialog class="stage-qr" id="qr-view" aria-label="QR code for sugobai.netlify.app">
@@ -24,6 +23,7 @@
         <img src="assets/qr-sugobai.svg" alt="QR code for sugobai.netlify.app" width="600" height="600" />
         <p>sugobai.netlify.app</p>
       </dialog>
+      <!-- demo:end -->
 
       <!-- Device wrapper: renders as a phone frame on desktop, and as a plain full-screen container elsewhere. -->
       <div class="device">
@@ -52,7 +52,11 @@
     </div>
 
     <script src="js/icons.js"></script>
-    <script src="js/data.js"></script>
+    <script src="js/core.js"></script>
+    <!-- demo:start -->
+    <script src="js/demo.js"></script>
+    <!-- demo:end -->
+    <!-- app:script -->
     <script src="js/components.js"></script>
     <script src="js/screens.js"></script>
     <script src="js/app.js"></script>

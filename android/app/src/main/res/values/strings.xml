@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">SugoBai</string>
+    <string name="title_activity_main">SugoBai</string>
+    <string name="package_name">app.sugobai.cebu</string>
+    <string name="custom_url_scheme">app.sugobai.cebu</string>
+</resources>
